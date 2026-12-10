@@ -206,7 +206,10 @@ class PackPulseViewModelsTest {
         val updatedState = profileVm.uiState.first { state ->
             state.availableSymptomTemplates.any { it.name == "Sneezing Episodes" } &&
                 state.availableSymptomTemplates.any { it.name == "Resting Temperature" } &&
-                state.availableSymptomTemplates.any { it.name == "Gait Clip" }
+                state.availableSymptomTemplates.any { it.name == "Gait Clip" } &&
+                state.symptomTrackers.any { it.name == "Sneezing Episodes" } &&
+                state.symptomTrackers.any { it.name == "Resting Temperature" } &&
+                state.symptomTrackers.any { it.name == "Gait Clip" }
         }
 
         // Verify all 3 created trackers appear in the button selection list with their exact types
@@ -250,5 +253,80 @@ class PackPulseViewModelsTest {
         assertTrue(maxState.availableSymptomTemplates.any { it.name == "Sneezing Episodes" })
         assertTrue(maxState.availableSymptomTemplates.any { it.name == "Resting Temperature" })
         assertTrue(maxState.availableSymptomTemplates.any { it.name == "Gait Clip" })
+    }
+
+    @Test
+    fun todayViewModel_tracksDailyMedicationDosesAndFiltersTodayVsFullHistoryTimeline() = runTest(testDispatcher) {
+        repository.ensureSeeded()
+        val now = System.currentTimeMillis()
+        val twoDaysAgo = now - 2 * 86_400_000L
+
+        val todayVm = com.tapocdev.packpulse.ui.viewmodel.TodayViewModel(
+            repository = repository,
+            selectedDogStore = selectedDogStore,
+            nowProvider = { now }
+        )
+        val historyVm = DogHistoryViewModel(repository, selectedDogStore)
+
+        val initialToday = todayVm.uiState.first { !it.isLoading && it.selectedDog != null }
+        val bella = initialToday.selectedDog!!
+        assertEquals("Bella", bella.name)
+        assertEquals(1, initialToday.dailyMedications.size)
+
+        val proin = initialToday.dailyMedications.first().schedule
+        assertEquals(2, initialToday.totalDosesDueToday)
+        assertEquals(0, initialToday.totalDosesGivenToday)
+
+        // Log both doses for today, then undo one
+        todayVm.markMedicationDoseGiven(proin)
+        todayVm.markMedicationDoseGiven(proin)
+        val completedMeds = todayVm.uiState.first { it.totalDosesGivenToday == 2 }
+        assertTrue(completedMeds.dailyMedications.first().isComplete)
+
+        todayVm.undoLastMedicationDoseToday(proin)
+        val afterUndo = todayVm.uiState.first { it.totalDosesGivenToday == 1 }
+        assertFalse(afterUndo.dailyMedications.first().isComplete)
+
+        // Insert a historical bathroom log from 2 days ago directly via repository
+        repository.addBathroomLog(
+            BathroomLog(
+                dogId = bella.id,
+                timestampEpochMs = twoDaysAgo,
+                bathroomType = BathroomLog.TYPE_ACCIDENT,
+                notes = "Historical accident two days ago"
+            )
+        )
+        // Log a fresh bathroom event today via TodayViewModel
+        todayVm.addBathroomLog(bella.id, BathroomLog.TYPE_FREQUENT_SMALL_VOLUME, "Today quick log")
+
+        val refreshedToday = todayVm.uiState.first { state ->
+            state.todaySymptomTimeline.any {
+                it is com.tapocdev.packpulse.ui.viewmodel.TimelineEvent.Bathroom &&
+                    it.log.notes == "Today quick log"
+            }
+        }
+        // Today's timeline must NOT include the 2-days-ago entry
+        assertFalse(
+            refreshedToday.todaySymptomTimeline.any {
+                it is com.tapocdev.packpulse.ui.viewmodel.TimelineEvent.Bathroom &&
+                    it.log.notes == "Historical accident two days ago"
+            }
+        )
+
+        // Full history timeline groups events across multiple days and filters by specific symptom
+        val urinationTracker = refreshedToday.symptomTrackers.first {
+            it.builtInKey == HealthTracker.BUILTIN_URINATION
+        }
+        historyVm.selectSymptomTracker(urinationTracker.id)
+        val filteredHistory = historyVm.uiState.first { state ->
+            state.selectedSymptomTrackerId == urinationTracker.id &&
+                state.filteredTimelineEvents.size >= 3
+        }
+        assertTrue(filteredHistory.timelineByDay.size >= 2)
+        assertTrue(
+            filteredHistory.filteredTimelineEvents.all {
+                it is com.tapocdev.packpulse.ui.viewmodel.TimelineEvent.Bathroom
+            }
+        )
     }
 }

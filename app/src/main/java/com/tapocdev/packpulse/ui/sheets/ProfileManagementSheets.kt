@@ -3,6 +3,7 @@ package com.tapocdev.packpulse.ui.sheets
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,17 +21,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExposurePlus1
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,16 +59,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.tapocdev.packpulse.data.ai.AiApiConfigStore
+import com.tapocdev.packpulse.data.ai.PrescriptionTranscriber
+import com.tapocdev.packpulse.data.ai.PrescriptionTranscriptionResult
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.storage.DogMediaStorage
 import com.tapocdev.packpulse.ui.components.AvatarPresetBadge
 import com.tapocdev.packpulse.ui.components.DogAvatar
+import com.tapocdev.packpulse.ui.components.rememberCameraMediaController
+import com.tapocdev.packpulse.ui.components.rememberLocalImageBitmap
 import com.tapocdev.packpulse.ui.viewmodel.SymptomTrackerTemplate
 import kotlinx.coroutines.launch
 
@@ -78,11 +94,31 @@ fun ProfilePictureSheet(
     var selectedPath by rememberSaveable(dog.id) { mutableStateOf(dog.avatarPath) }
     var selectedPreset by rememberSaveable(dog.id) { mutableStateOf(dog.avatarPreset) }
     var isSavingPhoto by rememberSaveable(dog.id) { mutableStateOf(false) }
+    var cameraError by rememberSaveable(dog.id) { mutableStateOf<String?>(null) }
+
+    val cameraController = rememberCameraMediaController(
+        prefix = "avatar_${dog.id}",
+        onPhotoCaptured = { file ->
+            cameraError = null
+            isSavingPhoto = true
+            scope.launch {
+                val savedPath = DogMediaStorage.saveDogAvatarFromFile(context, dog.id, file)
+                if (savedPath != null) {
+                    selectedPath = savedPath
+                } else {
+                    cameraError = "Could not save captured profile photo."
+                }
+                isSavingPhoto = false
+            }
+        },
+        onError = { msg -> cameraError = msg }
+    )
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            cameraError = null
             isSavingPhoto = true
             scope.launch {
                 val savedPath = DogMediaStorage.saveDogAvatarFromUri(context, dog.id, uri)
@@ -126,6 +162,20 @@ fun ProfilePictureSheet(
             ) {
                 Button(
                     enabled = !isSavingPhoto,
+                    onClick = { cameraController.openPhotoCamera() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Take Photo")
+                }
+
+                OutlinedButton(
+                    enabled = !isSavingPhoto,
                     onClick = {
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -138,22 +188,31 @@ fun ProfilePictureSheet(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isSavingPhoto) "Importing..." else "Choose Photo")
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isSavingPhoto) "Saving..." else "Gallery")
                 }
+            }
 
-                if (!selectedPath.isNullOrBlank()) {
-                    OutlinedButton(
-                        onClick = { selectedPath = null }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Restore,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Use Default")
-                    }
+            if (cameraError != null) {
+                Text(
+                    text = cameraError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (!selectedPath.isNullOrBlank()) {
+                TextButton(
+                    onClick = { selectedPath = null }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Restore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reset to Default Avatar")
                 }
             }
 
@@ -361,10 +420,14 @@ fun MeasurementEntrySheet(
 fun MedicationEditorSheet(
     dogName: String,
     initialSchedule: MedicationSchedule,
+    prescriptionTranscriber: PrescriptionTranscriber? = null,
+    aiApiConfigStore: AiApiConfigStore? = null,
     onDismiss: () -> Unit,
     onSave: (MedicationSchedule) -> Unit,
     onDelete: ((MedicationSchedule) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isEditing = initialSchedule.id != 0L
 
@@ -375,10 +438,110 @@ fun MedicationEditorSheet(
     }
     var scheduleNotes by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.scheduleNotes) }
     var active by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.active) }
+    var prescriptionPhotoPath by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(initialSchedule.prescriptionPhotoPath)
+    }
+    var prescriptionTranscript by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(initialSchedule.prescriptionTranscript)
+    }
+
+    var isTranscribing by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var aiStatusMessage by rememberSaveable(initialSchedule.id) { mutableStateOf<String?>(null) }
+    var aiErrorMessage by rememberSaveable(initialSchedule.id) { mutableStateOf<String?>(null) }
+    var showApiKeyPanel by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var apiKeyInput by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(aiApiConfigStore?.getApiKey().orEmpty())
+    }
+    var modelNameInput by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(aiApiConfigStore?.getModelName() ?: AiApiConfigStore.DEFAULT_MODEL)
+    }
+
+    fun transcribeSavedPhoto(savedPath: String) {
+        prescriptionPhotoPath = savedPath
+        val transcriber = prescriptionTranscriber ?: return
+        isTranscribing = true
+        aiErrorMessage = null
+        aiStatusMessage = "Transcribing prescription label with Cloud AI..."
+        scope.launch {
+            when (val result = transcriber.transcribePrescriptionImage(savedPath)) {
+                is PrescriptionTranscriptionResult.Success -> {
+                    val rx = result.prescription
+                    if (rx.medicationName.isNotBlank()) medicationName = rx.medicationName
+                    if (rx.dosage.isNotBlank()) dosage = rx.dosage
+                    timesPerDayText = rx.timesPerDay.coerceAtLeast(1).toString()
+                    if (rx.scheduleNotes.isNotBlank()) scheduleNotes = rx.scheduleNotes
+                    prescriptionTranscript = rx.rawTranscript
+                    aiStatusMessage = "Prescription transcribed! Review fields below and save."
+                    aiErrorMessage = null
+                }
+
+                PrescriptionTranscriptionResult.MissingApiKey -> {
+                    aiStatusMessage = null
+                    aiErrorMessage = "Photo saved. Add a Gemini Cloud AI API key below (or GEMINI_API_KEY in local.properties) to auto-transcribe."
+                    showApiKeyPanel = true
+                }
+
+                is PrescriptionTranscriptionResult.Error -> {
+                    aiStatusMessage = null
+                    aiErrorMessage = "Photo saved, but AI transcription failed: ${result.message}"
+                }
+            }
+            isTranscribing = false
+        }
+    }
+
+    val cameraController = rememberCameraMediaController(
+        prefix = "rx_${initialSchedule.dogId}",
+        onPhotoCaptured = { file ->
+            aiErrorMessage = null
+            isTranscribing = true
+            aiStatusMessage = "Saving captured prescription photo..."
+            scope.launch {
+                val savedPath = DogMediaStorage.savePrescriptionPhotoFromFile(
+                    context = context,
+                    dogId = initialSchedule.dogId,
+                    sourceFile = file
+                )
+                if (savedPath != null) {
+                    transcribeSavedPhoto(savedPath)
+                } else {
+                    isTranscribing = false
+                    aiStatusMessage = null
+                    aiErrorMessage = "Could not save captured prescription photo."
+                }
+            }
+        },
+        onError = { msg -> aiErrorMessage = msg }
+    )
+
+    val galleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            aiErrorMessage = null
+            isTranscribing = true
+            aiStatusMessage = "Importing prescription photo..."
+            scope.launch {
+                val savedPath = DogMediaStorage.savePrescriptionPhotoFromUri(
+                    context = context,
+                    dogId = initialSchedule.dogId,
+                    sourceUri = uri
+                )
+                if (savedPath != null) {
+                    transcribeSavedPhoto(savedPath)
+                } else {
+                    isTranscribing = false
+                    aiStatusMessage = null
+                    aiErrorMessage = "Could not import prescription photo."
+                }
+            }
+        }
+    }
 
     val parsedTimes = timesPerDayText.trim().toIntOrNull()
     val timesInvalid = parsedTimes == null || parsedTimes <= 0
-    val canSave = medicationName.trim().isNotEmpty() && dosage.trim().isNotEmpty() && !timesInvalid
+    val canSave = !isTranscribing && medicationName.trim().isNotEmpty() && dosage.trim().isNotEmpty() && !timesInvalid
+    val prescriptionPreviewBitmap by rememberLocalImageBitmap(prescriptionPhotoPath)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -397,6 +560,186 @@ fun MedicationEditorSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
+
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Scan Prescription (Cloud AI)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (aiApiConfigStore != null) {
+                            TextButton(onClick = { showApiKeyPanel = !showApiKeyPanel }) {
+                                Icon(
+                                    imageVector = Icons.Default.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (aiApiConfigStore.hasApiKey()) "API Key" else "Set Key")
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Capture a prescription bottle or vet label with the camera to transcribe and auto-fill medication details.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            enabled = !isTranscribing,
+                            onClick = { cameraController.openPhotoCamera() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Camera Scan")
+                        }
+                        OutlinedButton(
+                            enabled = !isTranscribing,
+                            onClick = {
+                                galleryPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Gallery")
+                        }
+                    }
+
+                    if (isTranscribing) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = aiStatusMessage ?: "Transcribing...",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    } else if (aiStatusMessage != null) {
+                        Text(
+                            text = aiStatusMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (aiErrorMessage != null) {
+                        Text(
+                            text = aiErrorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    if (showApiKeyPanel && aiApiConfigStore != null) {
+                        HorizontalDivider()
+                        OutlinedTextField(
+                            value = apiKeyInput,
+                            onValueChange = { apiKeyInput = it },
+                            label = { Text("Gemini Cloud AI API Key") },
+                            placeholder = { Text("Paste API key") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = modelNameInput,
+                            onValueChange = { modelNameInput = it },
+                            label = { Text("Model Name") },
+                            placeholder = { Text(AiApiConfigStore.DEFAULT_MODEL) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                        ) {
+                            val capturedPath = prescriptionPhotoPath
+                            if (!capturedPath.isNullOrBlank()) {
+                                OutlinedButton(
+                                    enabled = !isTranscribing,
+                                    onClick = {
+                                        aiApiConfigStore.saveApiKey(apiKeyInput)
+                                        aiApiConfigStore.saveModelName(modelNameInput)
+                                        showApiKeyPanel = false
+                                        transcribeSavedPhoto(capturedPath)
+                                    }
+                                ) {
+                                    Text("Save & Retry Scan")
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    aiApiConfigStore.saveApiKey(apiKeyInput)
+                                    aiApiConfigStore.saveModelName(modelNameInput)
+                                    showApiKeyPanel = false
+                                    aiStatusMessage = "Cloud AI API settings saved."
+                                    aiErrorMessage = null
+                                }
+                            ) {
+                                Text("Save Key")
+                            }
+                        }
+                    }
+
+                    prescriptionPreviewBitmap?.let { bmp ->
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = "Captured prescription photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(130.dp)
+                                .clip(MaterialTheme.shapes.small)
+                        )
+                    }
+                }
+            }
 
             if (!isEditing) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -452,6 +795,16 @@ fun MedicationEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (prescriptionTranscript.isNotBlank()) {
+                OutlinedTextField(
+                    value = prescriptionTranscript,
+                    onValueChange = { prescriptionTranscript = it },
+                    label = { Text("AI Prescription Transcription") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -498,7 +851,9 @@ fun MedicationEditorSheet(
                                     dosage = dosage.trim(),
                                     timesPerDay = parsedTimes ?: 1,
                                     scheduleNotes = scheduleNotes.trim(),
-                                    active = active
+                                    active = active,
+                                    prescriptionPhotoPath = prescriptionPhotoPath,
+                                    prescriptionTranscript = prescriptionTranscript.trim()
                                 )
                             )
                         }
@@ -944,11 +1299,54 @@ fun CustomTrackerLogSheet(
     }
     var notes by rememberSaveable(tracker.id) { mutableStateOf("") }
     var isImportingMedia by rememberSaveable(tracker.id) { mutableStateOf(false) }
+    var cameraError by rememberSaveable(tracker.id) { mutableStateOf<String?>(null) }
+
+    val cameraController = rememberCameraMediaController(
+        prefix = "symptom_${tracker.dogId}",
+        onPhotoCaptured = { file ->
+            cameraError = null
+            isImportingMedia = true
+            scope.launch {
+                val savedPath = DogMediaStorage.saveSymptomMediaFromFile(
+                    context = context,
+                    dogId = tracker.dogId,
+                    sourceFile = file,
+                    isVideo = false
+                )
+                if (savedPath != null) {
+                    valueText = savedPath
+                } else {
+                    cameraError = "Could not save captured photo."
+                }
+                isImportingMedia = false
+            }
+        },
+        onVideoCaptured = { file ->
+            cameraError = null
+            isImportingMedia = true
+            scope.launch {
+                val savedPath = DogMediaStorage.saveSymptomMediaFromFile(
+                    context = context,
+                    dogId = tracker.dogId,
+                    sourceFile = file,
+                    isVideo = true
+                )
+                if (savedPath != null) {
+                    valueText = savedPath
+                } else {
+                    cameraError = "Could not save recorded video."
+                }
+                isImportingMedia = false
+            }
+        },
+        onError = { msg -> cameraError = msg }
+    )
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            cameraError = null
             isImportingMedia = true
             scope.launch {
                 val savedPath = DogMediaStorage.saveSymptomMediaFromUri(context, tracker.dogId, uri)
@@ -1027,6 +1425,37 @@ fun CustomTrackerLogSheet(
                 }
 
                 HealthTracker.TYPE_IMAGE_MEDIA -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            enabled = !isImportingMedia,
+                            onClick = { cameraController.openPhotoCamera() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Photo")
+                        }
+                        FilledTonalButton(
+                            enabled = !isImportingMedia,
+                            onClick = { cameraController.openVideoCamera() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Videocam,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Video")
+                        }
+                    }
                     OutlinedButton(
                         enabled = !isImportingMedia,
                         onClick = {
@@ -1045,9 +1474,16 @@ fun CustomTrackerLogSheet(
                         Text(
                             when {
                                 isImportingMedia -> "Saving photo/video..."
-                                valueText.isNotBlank() -> "Media attached — Tap to replace"
-                                else -> "Select Photo or Video"
+                                valueText.isNotBlank() -> "Media attached — Choose from Gallery"
+                                else -> "Choose Photo or Video from Gallery"
                             }
+                        )
+                    }
+                    if (cameraError != null) {
+                        Text(
+                            text = cameraError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                     if (valueText.isNotBlank()) {

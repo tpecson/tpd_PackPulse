@@ -25,5 +25,7 @@ data class MedicationSchedule(
     val dosage: String,
     val timesPerDay: Int,
     val scheduleNotes: String = "",
-    val active: Boolean = true
+    val active: Boolean = true,
+    val prescriptionPhotoPath: String? = null,
+    val prescriptionTranscript: String = ""
 )

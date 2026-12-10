@@ -226,4 +226,56 @@ class PackPulseDatabaseTest {
         assertEquals(0, repository.observeMedicalRecords(urinaryDogId).first().size)
         assertEquals(0, repository.observeCustomTrackerEntries(urinaryDogId).first().size)
     }
+
+    @Test
+    fun medicationDoseLogsAndPrescriptionMetadata_persistAndUndoWithinDayWindow() = runTest {
+        repository.ensureSeeded()
+        val bella = repository.observeDogs().first().first()
+
+        val rxId = repository.addMedication(
+            MedicationSchedule(
+                dogId = bella.id,
+                medicationName = "Apoquel",
+                dosage = "16 mg tablet",
+                timesPerDay = 2,
+                scheduleNotes = "Give with food for 14 days",
+                active = true,
+                prescriptionPhotoPath = "prescriptions/rx_bella_1.jpg",
+                prescriptionTranscript = "APOQUEL 16MG TAB - GIVE 1 TAB TWICE DAILY"
+            )
+        )
+
+        val savedMed = repository.observeMedications(bella.id).first().first { it.id == rxId }
+        assertEquals("prescriptions/rx_bella_1.jpg", savedMed.prescriptionPhotoPath)
+        assertTrue(savedMed.prescriptionTranscript.contains("APOQUEL"))
+
+        val dayStart = 1_760_000_000_000L
+        val dayEnd = dayStart + 86_400_000L
+
+        repository.logMedicationDose(
+            com.tapocdev.packpulse.data.local.entity.MedicationDoseLog(
+                medicationId = rxId,
+                dogId = bella.id,
+                timestampEpochMs = dayStart + 3_600_000L,
+                notes = "Morning dose"
+            )
+        )
+        repository.logMedicationDose(
+            com.tapocdev.packpulse.data.local.entity.MedicationDoseLog(
+                medicationId = rxId,
+                dogId = bella.id,
+                timestampEpochMs = dayStart + 43_200_000L,
+                notes = "Evening dose"
+            )
+        )
+
+        val dosesToday = repository.observeMedicationDoseLogsInRange(bella.id, dayStart, dayEnd).first()
+        assertEquals(2, dosesToday.size)
+
+        val undone = repository.undoLatestMedicationDoseInRange(rxId, dayStart, dayEnd)
+        assertTrue(undone)
+        val afterUndo = repository.observeMedicationDoseLogsInRange(bella.id, dayStart, dayEnd).first()
+        assertEquals(1, afterUndo.size)
+        assertEquals("Morning dose", afterUndo.first().notes)
+    }
 }

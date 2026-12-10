@@ -34,3 +34,21 @@
 ## Build & Verification Rules
 - Always verify changes by running `./gradlew testDebugUnitTest` and `./gradlew assembleDebug` before finishing a task.
 - Keep widget state updates reactive: any log created from the widget or main app must immediately refresh the Jetpack Glance widget UI.
+
+## Per-Chat Prompt & Response Logging Rule
+
+You MUST log every prompt and response from the current conversation into a dedicated, chat-specific Markdown file inside .agent-archive/chats/.
+
+Strict Rules
+
+1. One File Per Chat: On the very first turn of a new conversation, create a new log file named .antigravity/chats/YYYY-MM-DD_HH-MM-SS_<short-topic-slug>.md (for example: .agent-archive/chats/2026-12-10_11-26-00_auth-refactor.md).
+2. Continuous Within the Chat: On every subsequent turn in this same conversation, append to that exact same file. Do not create a new file per turn, and never overwrite or clear previous turns in the chat.
+3. Atomic Append: Append new entries strictly to the bottom of the active chat file using a shell append command (cat << 'EOF' >> ...) or file-append tool as the final action of every turn.
+4. Exact Format: Append each turn using this template:
+
+[YYYY-MM-DD HH:MM:SS]
+
+Prompt:
+[Exact verbatim user prompt]
+Response:
+[Complete final response]

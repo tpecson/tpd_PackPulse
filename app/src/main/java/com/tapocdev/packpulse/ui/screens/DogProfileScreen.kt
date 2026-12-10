@@ -699,6 +699,13 @@ private fun MedicationsCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            if (med.prescriptionTranscript.isNotBlank() || !med.prescriptionPhotoPath.isNullOrBlank()) {
+                                Text(
+                                    text = "Rx photo & AI transcription saved",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
                         }
                         IconButton(onClick = { onEditMedicationClick(med) }) {
                             Icon(

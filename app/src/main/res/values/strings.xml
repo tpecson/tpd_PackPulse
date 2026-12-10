@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">PackPulse</string>
+    <string name="widget_name">PackPulse Quick Log</string>
+    <string name="widget_description">Switch dogs, log bathroom breaks &amp; counters with one tap, launch cough logger, or snap tracker photos.</string>
+    <string name="cough_logger_title">Quick Cough &amp; Fatigue Log</string>
+    <string name="camera_logger_title">Quick Photo Log</string>
+    <string name="numerical_logger_title">Quick Numerical Log</string>
 </resources>

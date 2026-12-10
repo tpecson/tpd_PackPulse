@@ -17,6 +17,9 @@ interface CustomTrackerEntryDao {
     @Query("SELECT * FROM custom_tracker_entries WHERE trackerId = :trackerId ORDER BY timestampEpochMs DESC")
     fun observeForTracker(trackerId: Long): Flow<List<CustomTrackerEntry>>
 
+    @Query("SELECT * FROM custom_tracker_entries ORDER BY timestampEpochMs DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 100): Flow<List<CustomTrackerEntry>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: CustomTrackerEntry): Long
 

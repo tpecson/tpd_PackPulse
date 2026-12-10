@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path
+        name="dog_avatars"
+        path="dog_avatars/" />
+    <files-path
+        name="growth_photos"
+        path="growth_photos/" />
+    <files-path
+        name="symptom_media"
+        path="symptom_media/" />
+    <files-path
+        name="prescriptions"
+        path="prescriptions/" />
+    <cache-path
+        name="camera_captures"
+        path="camera_captures/" />
+</paths>

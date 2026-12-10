@@ -1,8 +1,9 @@
 package com.tapocdev.packpulse.ui
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -19,10 +20,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tapocdev.packpulse.data.ai.AiApiConfigStore
+import com.tapocdev.packpulse.data.ai.PrescriptionTranscriber
 import com.tapocdev.packpulse.data.local.PackPulseSeedData
 import com.tapocdev.packpulse.data.local.entity.BathroomLog
 import com.tapocdev.packpulse.data.local.entity.CoughLog
+import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.DogProfile
+import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
@@ -30,6 +35,7 @@ import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.ui.components.DogProfileEditorDialog
 import com.tapocdev.packpulse.ui.screens.DogHistoryScreen
 import com.tapocdev.packpulse.ui.screens.DogProfileScreen
+import com.tapocdev.packpulse.ui.screens.TodayScreen
 import com.tapocdev.packpulse.ui.sheets.BathroomLogSheet
 import com.tapocdev.packpulse.ui.sheets.CoughLogSheet
 import com.tapocdev.packpulse.ui.sheets.CustomTrackerLogSheet
@@ -39,25 +45,31 @@ import com.tapocdev.packpulse.ui.sheets.MeasurementEntrySheet
 import com.tapocdev.packpulse.ui.sheets.MedicalRecordEditorSheet
 import com.tapocdev.packpulse.ui.sheets.MedicationEditorSheet
 import com.tapocdev.packpulse.ui.sheets.ProfilePictureSheet
+import com.tapocdev.packpulse.ui.sheets.QuickSymptomEntrySheet
 import com.tapocdev.packpulse.ui.sheets.SymptomTrackerSheet
 import com.tapocdev.packpulse.ui.theme.PackPulseTheme
+import com.tapocdev.packpulse.ui.viewmodel.DailyMedicationStatus
 import com.tapocdev.packpulse.ui.viewmodel.DogHistoryUiState
 import com.tapocdev.packpulse.ui.viewmodel.DogHistoryViewModel
 import com.tapocdev.packpulse.ui.viewmodel.DogProfileUiState
 import com.tapocdev.packpulse.ui.viewmodel.DogProfileViewModel
 import com.tapocdev.packpulse.ui.viewmodel.HistoryCategory
 import com.tapocdev.packpulse.ui.viewmodel.TimelineEvent
+import com.tapocdev.packpulse.ui.viewmodel.TodayUiState
+import com.tapocdev.packpulse.ui.viewmodel.TodayViewModel
 
 enum class PackPulseDestination(
     val label: String,
     val icon: ImageVector
 ) {
-    PROFILES("Profiles", Icons.Default.Pets),
-    HISTORY("History", Icons.Default.History)
+    TODAY("Today", Icons.Default.Today),
+    HISTORY("History", Icons.Default.Timeline),
+    PROFILES("Profiles", Icons.Default.Pets)
 }
 
 private enum class ActiveSheetType {
     NONE,
+    QUICK_SYMPTOM_ENTRY,
     AVATAR,
     EDIT_PROFILE,
     ADD_MEASUREMENT,
@@ -74,9 +86,13 @@ private enum class ActiveSheetType {
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun PackPulseApp(
+    todayViewModel: TodayViewModel,
     profileViewModel: DogProfileViewModel,
-    historyViewModel: DogHistoryViewModel
+    historyViewModel: DogHistoryViewModel,
+    prescriptionTranscriber: PrescriptionTranscriber? = null,
+    aiApiConfigStore: AiApiConfigStore? = null
 ) {
+    val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
     val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
     val historyState by historyViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -85,7 +101,7 @@ fun PackPulseApp(
         calculatePaneScaffoldDirective(windowAdaptiveInfo).maxHorizontalPartitions > 1
     }
 
-    var currentDestination by rememberSaveable { mutableStateOf(PackPulseDestination.PROFILES) }
+    var currentDestination by rememberSaveable { mutableStateOf(PackPulseDestination.TODAY) }
     var activeSheet by rememberSaveable { mutableStateOf(ActiveSheetType.NONE) }
     var sheetTargetDogId by rememberSaveable { mutableStateOf<Long?>(null) }
     var sheetTargetEntityId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -98,11 +114,24 @@ fun PackPulseApp(
 
     PackPulseShell(
         currentDestination = currentDestination,
-        onSelectDestination = { currentDestination = it },
+        onSelectDestination = { destination ->
+            if (destination == PackPulseDestination.TODAY) {
+                todayViewModel.refreshTodayWindow()
+            }
+            currentDestination = destination
+        },
         isWideScreen = isWideScreen,
+        todayState = todayState,
         profileState = profileState,
         historyState = historyState,
-        onSelectDog = { dogId -> profileViewModel.selectDog(dogId) },
+        onSelectDog = { dogId -> todayViewModel.selectDog(dogId) },
+        onOpenQuickEntry = { dog, trackerId ->
+            sheetTargetDogId = dog.id
+            sheetTargetEntityId = trackerId
+            activeSheet = ActiveSheetType.QUICK_SYMPTOM_ENTRY
+        },
+        onGiveMedicationDose = todayViewModel::markMedicationDoseGiven,
+        onUndoMedicationDose = todayViewModel::undoLastMedicationDoseToday,
         onChangeAvatarClick = { dog ->
             sheetTargetDogId = dog.id
             activeSheet = ActiveSheetType.AVATAR
@@ -164,6 +193,7 @@ fun PackPulseApp(
             activeSheet = ActiveSheetType.LOG_CUSTOM_TRACKER
         },
         onSelectHistoryCategory = historyViewModel::selectCategory,
+        onSelectHistorySymptomTracker = historyViewModel::selectSymptomTracker,
         onAddBathroomLogClick = { dog ->
             sheetTargetDogId = dog.id
             activeSheet = ActiveSheetType.LOG_BATHROOM
@@ -193,10 +223,43 @@ fun PackPulseApp(
         onDeleteCustomTrackerEntry = historyViewModel::deleteCustomTrackerEntry
     )
 
-    val targetDog = profileState.dogs.find { it.id == sheetTargetDogId } ?: profileState.selectedDog
+    val targetDog = profileState.dogs.find { it.id == sheetTargetDogId }
+        ?: todayState.dogs.find { it.id == sheetTargetDogId }
+        ?: profileState.selectedDog
+        ?: todayState.selectedDog
+
     if (targetDog != null) {
         when (activeSheet) {
             ActiveSheetType.NONE -> Unit
+
+            ActiveSheetType.QUICK_SYMPTOM_ENTRY -> {
+                QuickSymptomEntrySheet(
+                    dog = targetDog,
+                    symptomTrackers = todayState.symptomTrackers.ifEmpty { profileState.symptomTrackers },
+                    initialTrackerId = sheetTargetEntityId,
+                    onDismiss = ::dismissSheet,
+                    onLogBathroom = { type, notes ->
+                        todayViewModel.addBathroomLog(targetDog.id, type, notes)
+                        dismissSheet()
+                    },
+                    onLogCough = { fatigue, tag, notes ->
+                        todayViewModel.addCoughLog(targetDog.id, fatigue, tag, notes)
+                        dismissSheet()
+                    },
+                    onLogGrowthPhoto = { path, notes ->
+                        todayViewModel.addGrowthPhotoLog(targetDog.id, path, notes)
+                        dismissSheet()
+                    },
+                    onLogCustomSymptom = { tracker, valueText, notes ->
+                        todayViewModel.logSymptomTrackerEntry(tracker, valueText, notes)
+                        dismissSheet()
+                    },
+                    onCreateNewSymptomTracker = {
+                        sheetTargetEntityId = null
+                        activeSheet = ActiveSheetType.SYMPTOM_TRACKER
+                    }
+                )
+            }
 
             ActiveSheetType.AVATAR -> {
                 ProfilePictureSheet(
@@ -242,6 +305,7 @@ fun PackPulseApp(
             ActiveSheetType.MEDICATION -> {
                 val existing = sheetTargetEntityId?.let { id ->
                     profileState.medications.find { it.id == id }
+                        ?: todayState.dailyMedications.map { it.schedule }.find { it.id == id }
                 } ?: MedicationSchedule(
                     dogId = targetDog.id,
                     medicationName = "",
@@ -253,6 +317,8 @@ fun PackPulseApp(
                 MedicationEditorSheet(
                     dogName = targetDog.name,
                     initialSchedule = existing,
+                    prescriptionTranscriber = prescriptionTranscriber,
+                    aiApiConfigStore = aiApiConfigStore,
                     onDismiss = ::dismissSheet,
                     onSave = { saved ->
                         profileViewModel.saveMedication(saved)
@@ -398,9 +464,13 @@ fun PackPulseShell(
     currentDestination: PackPulseDestination,
     onSelectDestination: (PackPulseDestination) -> Unit,
     isWideScreen: Boolean,
+    todayState: TodayUiState,
     profileState: DogProfileUiState,
     historyState: DogHistoryUiState,
     onSelectDog: (Long) -> Unit,
+    onOpenQuickEntry: (DogProfile, Long?) -> Unit,
+    onGiveMedicationDose: (MedicationSchedule) -> Unit,
+    onUndoMedicationDose: (MedicationSchedule) -> Unit,
     onChangeAvatarClick: (DogProfile) -> Unit,
     onEditProfileClick: (DogProfile) -> Unit,
     onAddMeasurementClick: (DogProfile) -> Unit,
@@ -416,16 +486,17 @@ fun PackPulseShell(
     onEditCustomTrackerClick: (HealthTracker) -> Unit,
     onLogCustomTrackerClick: (HealthTracker) -> Unit,
     onSelectHistoryCategory: (HistoryCategory) -> Unit,
+    onSelectHistorySymptomTracker: (Long?) -> Unit,
     onAddBathroomLogClick: (DogProfile) -> Unit,
     onDeleteBathroomLog: (BathroomLog) -> Unit,
     onAddCoughLogClick: (DogProfile) -> Unit,
     onDeleteCoughLog: (CoughLog) -> Unit,
     onAddGrowthPhotoClick: (DogProfile) -> Unit,
-    onDeleteGrowthPhoto: (com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog) -> Unit,
+    onDeleteGrowthPhoto: (GrowthPhotoLog) -> Unit,
     onAddMedicalRecordClick: (DogProfile) -> Unit,
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
-    onDeleteCustomTrackerEntry: (com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry) -> Unit
+    onDeleteCustomTrackerEntry: (CustomTrackerEntry) -> Unit
 ) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
@@ -445,6 +516,42 @@ fun PackPulseShell(
         }
     ) {
         when (currentDestination) {
+            PackPulseDestination.TODAY -> TodayScreen(
+                uiState = todayState,
+                isWideScreen = isWideScreen,
+                onSelectDog = onSelectDog,
+                onOpenQuickEntry = onOpenQuickEntry,
+                onGiveMedicationDose = onGiveMedicationDose,
+                onUndoMedicationDose = onUndoMedicationDose,
+                onAddMedicationClick = onAddMedicationClick,
+                onEditMedicationClick = onEditMedicationClick,
+                onDeleteBathroomLog = onDeleteBathroomLog,
+                onDeleteCoughLog = onDeleteCoughLog,
+                onDeleteGrowthPhoto = onDeleteGrowthPhoto,
+                onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry,
+                onOpenFullHistory = { onSelectDestination(PackPulseDestination.HISTORY) }
+            )
+
+            PackPulseDestination.HISTORY -> DogHistoryScreen(
+                uiState = historyState,
+                isWideScreen = isWideScreen,
+                onSelectDog = onSelectDog,
+                onSelectCategory = onSelectHistoryCategory,
+                onSelectSymptomTracker = onSelectHistorySymptomTracker,
+                onAddBathroomLogClick = onAddBathroomLogClick,
+                onDeleteBathroomLog = onDeleteBathroomLog,
+                onAddCoughLogClick = onAddCoughLogClick,
+                onDeleteCoughLog = onDeleteCoughLog,
+                onAddGrowthPhotoClick = onAddGrowthPhotoClick,
+                onDeleteGrowthPhoto = onDeleteGrowthPhoto,
+                onAddMedicalRecordClick = onAddMedicalRecordClick,
+                onEditMedicalRecordClick = onEditMedicalRecordClick,
+                onDeleteMedicalRecord = onDeleteMedicalRecord,
+                onLogCustomTrackerClick = onLogCustomTrackerClick,
+                onAddCustomTrackerClick = onAddCustomTrackerClick,
+                onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry
+            )
+
             PackPulseDestination.PROFILES -> DogProfileScreen(
                 uiState = profileState,
                 isWideScreen = isWideScreen,
@@ -464,48 +571,27 @@ fun PackPulseShell(
                 onEditCustomTrackerClick = onEditCustomTrackerClick,
                 onLogCustomTrackerClick = onLogCustomTrackerClick
             )
-
-            PackPulseDestination.HISTORY -> DogHistoryScreen(
-                uiState = historyState,
-                isWideScreen = isWideScreen,
-                onSelectDog = onSelectDog,
-                onSelectCategory = onSelectHistoryCategory,
-                onAddBathroomLogClick = onAddBathroomLogClick,
-                onDeleteBathroomLog = onDeleteBathroomLog,
-                onAddCoughLogClick = onAddCoughLogClick,
-                onDeleteCoughLog = onDeleteCoughLog,
-                onAddGrowthPhotoClick = onAddGrowthPhotoClick,
-                onDeleteGrowthPhoto = onDeleteGrowthPhoto,
-                onAddMedicalRecordClick = onAddMedicalRecordClick,
-                onEditMedicalRecordClick = onEditMedicalRecordClick,
-                onDeleteMedicalRecord = onDeleteMedicalRecord,
-                onLogCustomTrackerClick = onLogCustomTrackerClick,
-                onAddCustomTrackerClick = onAddCustomTrackerClick,
-                onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry
-            )
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
-@Preview(name = "Profile - Phone (Note20 5G)", device = Devices.PHONE, showBackground = true)
-@Preview(name = "Profile - Foldable (Z Fold 5 Unfolded)", device = Devices.FOLDABLE, showBackground = true)
+@Preview(name = "Today Home - Phone (Note20 5G)", device = Devices.PHONE, showBackground = true)
+@Preview(name = "Today Home - Foldable (Z Fold 5 Unfolded)", device = Devices.FOLDABLE, showBackground = true)
 @Composable
-private fun PackPulseProfilePreview() {
+private fun PackPulseTodayPreview() {
     val windowAdaptiveInfo = currentWindowAdaptiveInfoV2()
     val isWideScreen = calculatePaneScaffoldDirective(windowAdaptiveInfo).maxHorizontalPartitions > 1
     val dogs = PackPulseSeedData.initialDogs.mapIndexed { i, dog -> dog.copy(id = (i + 1).toLong()) }
     val selected = dogs.first()
-    val meds = listOf(
-        MedicationSchedule(
-            id = 1L,
-            dogId = 1L,
-            medicationName = "Proin (Phenylpropanolamine)",
-            dosage = "25 mg chewable",
-            timesPerDay = 2,
-            scheduleNotes = "Morning and evening meals",
-            active = true
-        )
+    val proin = MedicationSchedule(
+        id = 1L,
+        dogId = 1L,
+        medicationName = "Proin (Phenylpropanolamine)",
+        dosage = "25 mg chewable",
+        timesPerDay = 2,
+        scheduleNotes = "Morning and evening meals",
+        active = true
     )
     val symptoms = listOf(
         HealthTracker(
@@ -516,84 +602,51 @@ private fun PackPulseProfilePreview() {
             trackerType = HealthTracker.TYPE_COUNTER,
             builtInKey = HealthTracker.BUILTIN_URINATION,
             active = true
-        ),
-        HealthTracker(
-            id = 2L,
-            dogId = 1L,
-            name = "Cough Tracker",
-            trackerCategory = HealthTracker.CATEGORY_SYMPTOM,
-            trackerType = HealthTracker.TYPE_COUNTER,
-            builtInKey = HealthTracker.BUILTIN_COUGH,
-            active = false
         )
     )
-    val customTrackers = listOf(
-        HealthTracker(
-            id = 3L,
-            dogId = 1L,
-            name = "White Blood Cell Count",
-            trackerCategory = HealthTracker.CATEGORY_CUSTOM,
-            trackerType = HealthTracker.TYPE_LAB_INPUT,
-            unit = "K/µL",
-            referenceRange = "5.5 - 16.9 K/µL",
-            active = true
-        )
+    val sampleBathroom = BathroomLog(
+        id = 1L,
+        dogId = 1L,
+        timestampEpochMs = 1_760_000_000_000L,
+        bathroomType = BathroomLog.TYPE_NORMAL_URINATION,
+        notes = "Good volume after morning Proin dose"
+    )
+    val previewToday = TodayUiState(
+        dogs = dogs,
+        selectedDog = selected,
+        dayStartEpochMs = 1_759_968_000_000L,
+        dailyMedications = listOf(DailyMedicationStatus(proin, emptyList())),
+        symptomTrackers = symptoms,
+        todaySymptomTimeline = listOf(TimelineEvent.Bathroom(sampleBathroom)),
+        isLoading = false
     )
     val previewProfile = DogProfileUiState(
         dogs = dogs,
         selectedDog = selected,
-        measurements = listOf(
-            MeasurementLog(
-                id = 1L,
-                dogId = 1L,
-                timestampEpochMs = 1_760_000_000_000L,
-                weightKg = 24.5,
-                heightCm = 54.0,
-                measurementLabel = "Waist circumference",
-                measurementValue = "58 cm"
-            )
-        ),
-        medications = meds,
+        medications = listOf(proin),
         symptomTrackers = symptoms,
-        customTrackers = customTrackers,
-        activeMedicationCountByDog = mapOf(1L to 1),
-        activeTrackerCountByDog = mapOf(1L to 2, 2L to 1),
         isLoading = false
     )
     val previewHistory = DogHistoryUiState(
         dogs = dogs,
         selectedDog = selected,
-        bathroomLogs = listOf(
-            BathroomLog(
-                id = 1L,
-                dogId = 1L,
-                timestampEpochMs = 1_760_000_000_000L,
-                bathroomType = BathroomLog.TYPE_NORMAL_URINATION,
-                notes = "Morning backyard trip"
-            )
-        ),
-        allChronologicalEvents = listOf(
-            TimelineEvent.Bathroom(
-                BathroomLog(
-                    id = 1L,
-                    dogId = 1L,
-                    timestampEpochMs = 1_760_000_000_000L,
-                    bathroomType = BathroomLog.TYPE_NORMAL_URINATION,
-                    notes = "Morning backyard trip"
-                )
-            )
-        ),
+        bathroomLogs = listOf(sampleBathroom),
+        allChronologicalEvents = listOf(TimelineEvent.Bathroom(sampleBathroom)),
         isLoading = false
     )
 
     PackPulseTheme(dynamicColor = false) {
         PackPulseShell(
-            currentDestination = PackPulseDestination.PROFILES,
+            currentDestination = PackPulseDestination.TODAY,
             onSelectDestination = {},
             isWideScreen = isWideScreen,
+            todayState = previewToday,
             profileState = previewProfile,
             historyState = previewHistory,
             onSelectDog = {},
+            onOpenQuickEntry = { _, _ -> },
+            onGiveMedicationDose = {},
+            onUndoMedicationDose = {},
             onChangeAvatarClick = {},
             onEditProfileClick = {},
             onAddMeasurementClick = {},
@@ -609,6 +662,7 @@ private fun PackPulseProfilePreview() {
             onEditCustomTrackerClick = {},
             onLogCustomTrackerClick = {},
             onSelectHistoryCategory = {},
+            onSelectHistorySymptomTracker = {},
             onAddBathroomLogClick = {},
             onDeleteBathroomLog = {},
             onAddCoughLogClick = {},

@@ -11,15 +11,18 @@ import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
+import com.tapocdev.packpulse.data.local.entity.MedicationDoseLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import kotlinx.coroutines.flow.Flow
 
 class PackPulseRepository(
-    private val database: PackPulseDatabase
+    private val database: PackPulseDatabase,
+    private val onDataChanged: () -> Unit = {}
 ) {
     private val dogProfileDao = database.dogProfileDao()
     private val measurementLogDao = database.measurementLogDao()
     private val medicationScheduleDao = database.medicationScheduleDao()
+    private val medicationDoseLogDao = database.medicationDoseLogDao()
     private val bathroomLogDao = database.bathroomLogDao()
     private val coughLogDao = database.coughLogDao()
     private val growthPhotoLogDao = database.growthPhotoLogDao()
@@ -27,7 +30,9 @@ class PackPulseRepository(
     private val healthTrackerDao = database.healthTrackerDao()
     private val customTrackerEntryDao = database.customTrackerEntryDao()
 
-    suspend fun ensureSeeded(): Boolean = PackPulseSeedData.seedIfEmpty(database)
+    suspend fun ensureSeeded(): Boolean = PackPulseSeedData.seedIfEmpty(database).also { seeded ->
+        if (seeded) onDataChanged()
+    }
 
     // Dogs
     fun observeDogs(): Flow<List<DogProfile>> = dogProfileDao.observeAll()
@@ -36,11 +41,17 @@ class PackPulseRepository(
 
     suspend fun getDogById(dogId: Long): DogProfile? = dogProfileDao.getById(dogId)
 
-    suspend fun insertDog(dog: DogProfile): Long = dogProfileDao.insert(dog)
+    suspend fun insertDog(dog: DogProfile): Long = dogProfileDao.insert(dog).also { onDataChanged() }
 
-    suspend fun updateDog(dog: DogProfile) = dogProfileDao.update(dog)
+    suspend fun updateDog(dog: DogProfile) {
+        dogProfileDao.update(dog)
+        onDataChanged()
+    }
 
-    suspend fun deleteDog(dog: DogProfile) = dogProfileDao.delete(dog)
+    suspend fun deleteDog(dog: DogProfile) {
+        dogProfileDao.delete(dog)
+        onDataChanged()
+    }
 
     // Measurements
     fun observeMeasurements(dogId: Long): Flow<List<MeasurementLog>> =
@@ -63,11 +74,14 @@ class PackPulseRepository(
             }
         }
         insertedId
+    }.also { onDataChanged() }
+
+    suspend fun deleteMeasurement(log: MeasurementLog) {
+        measurementLogDao.delete(log)
+        onDataChanged()
     }
 
-    suspend fun deleteMeasurement(log: MeasurementLog) = measurementLogDao.delete(log)
-
-    // Medications
+    // Medications & Daily Dose Tracking
     fun observeMedications(dogId: Long): Flow<List<MedicationSchedule>> =
         medicationScheduleDao.observeForDog(dogId)
 
@@ -75,13 +89,50 @@ class PackPulseRepository(
         medicationScheduleDao.observeActive()
 
     suspend fun addMedication(schedule: MedicationSchedule): Long =
-        medicationScheduleDao.insert(schedule)
+        medicationScheduleDao.insert(schedule).also { onDataChanged() }
 
-    suspend fun updateMedication(schedule: MedicationSchedule) =
+    suspend fun updateMedication(schedule: MedicationSchedule) {
         medicationScheduleDao.update(schedule)
+        onDataChanged()
+    }
 
-    suspend fun deleteMedication(schedule: MedicationSchedule) =
+    suspend fun deleteMedication(schedule: MedicationSchedule) {
         medicationScheduleDao.delete(schedule)
+        onDataChanged()
+    }
+
+    fun observeMedicationDoseLogs(dogId: Long): Flow<List<MedicationDoseLog>> =
+        medicationDoseLogDao.observeForDog(dogId)
+
+    fun observeMedicationDoseLogsInRange(
+        dogId: Long,
+        startEpochMs: Long,
+        endEpochMs: Long
+    ): Flow<List<MedicationDoseLog>> =
+        medicationDoseLogDao.observeForDogInRange(dogId, startEpochMs, endEpochMs)
+
+    suspend fun logMedicationDose(log: MedicationDoseLog): Long =
+        medicationDoseLogDao.insert(log).also { onDataChanged() }
+
+    suspend fun deleteMedicationDose(log: MedicationDoseLog) {
+        medicationDoseLogDao.delete(log)
+        onDataChanged()
+    }
+
+    suspend fun undoLatestMedicationDoseInRange(
+        medicationId: Long,
+        startEpochMs: Long,
+        endEpochMs: Long
+    ): Boolean {
+        val latest = medicationDoseLogDao.getLatestForMedicationInRange(
+            medicationId = medicationId,
+            startEpochMs = startEpochMs,
+            endEpochMs = endEpochMs
+        ) ?: return false
+        medicationDoseLogDao.delete(latest)
+        onDataChanged()
+        return true
+    }
 
     // Health Trackers (Symptoms & Custom Future Trackers)
     fun observeTrackersForDog(dogId: Long): Flow<List<HealthTracker>> =
@@ -93,21 +144,43 @@ class PackPulseRepository(
     fun observeAllSymptomTrackers(): Flow<List<HealthTracker>> =
         healthTrackerDao.observeAllByCategory(HealthTracker.CATEGORY_SYMPTOM)
 
-    suspend fun addTracker(tracker: HealthTracker): Long = healthTrackerDao.insert(tracker)
+    suspend fun getTrackerById(id: Long): HealthTracker? = healthTrackerDao.getById(id)
 
-    suspend fun updateTracker(tracker: HealthTracker) = healthTrackerDao.update(tracker)
+    suspend fun addTracker(tracker: HealthTracker): Long =
+        healthTrackerDao.insert(tracker).also { onDataChanged() }
 
-    suspend fun deleteTracker(tracker: HealthTracker) = healthTrackerDao.delete(tracker)
+    suspend fun updateTracker(tracker: HealthTracker) {
+        healthTrackerDao.update(tracker)
+        onDataChanged()
+    }
+
+    suspend fun deleteTracker(tracker: HealthTracker) {
+        healthTrackerDao.delete(tracker)
+        onDataChanged()
+    }
 
     // Custom Tracker Entries
     fun observeCustomTrackerEntries(dogId: Long): Flow<List<CustomTrackerEntry>> =
         customTrackerEntryDao.observeForDog(dogId)
 
-    suspend fun addCustomTrackerEntry(entry: CustomTrackerEntry): Long =
-        customTrackerEntryDao.insert(entry)
+    fun observeCustomTrackerEntriesForTracker(trackerId: Long): Flow<List<CustomTrackerEntry>> =
+        customTrackerEntryDao.observeForTracker(trackerId)
 
-    suspend fun deleteCustomTrackerEntry(entry: CustomTrackerEntry) =
+    fun observeRecentCustomTrackerEntries(limit: Int = 100): Flow<List<CustomTrackerEntry>> =
+        customTrackerEntryDao.observeRecent(limit)
+
+    suspend fun addCustomTrackerEntry(entry: CustomTrackerEntry): Long =
+        customTrackerEntryDao.insert(entry).also { onDataChanged() }
+
+    suspend fun updateCustomTrackerEntry(entry: CustomTrackerEntry) {
+        customTrackerEntryDao.update(entry)
+        onDataChanged()
+    }
+
+    suspend fun deleteCustomTrackerEntry(entry: CustomTrackerEntry) {
         customTrackerEntryDao.delete(entry)
+        onDataChanged()
+    }
 
     // Bathroom Logs
     fun observeBathroomLogs(dogId: Long): Flow<List<BathroomLog>> =
@@ -116,9 +189,13 @@ class PackPulseRepository(
     fun observeRecentBathroomLogs(limit: Int = 50): Flow<List<BathroomLog>> =
         bathroomLogDao.observeRecent(limit)
 
-    suspend fun addBathroomLog(log: BathroomLog): Long = bathroomLogDao.insert(log)
+    suspend fun addBathroomLog(log: BathroomLog): Long =
+        bathroomLogDao.insert(log).also { onDataChanged() }
 
-    suspend fun deleteBathroomLog(log: BathroomLog) = bathroomLogDao.delete(log)
+    suspend fun deleteBathroomLog(log: BathroomLog) {
+        bathroomLogDao.delete(log)
+        onDataChanged()
+    }
 
     // Cough Logs
     fun observeCoughLogs(dogId: Long): Flow<List<CoughLog>> =
@@ -127,17 +204,33 @@ class PackPulseRepository(
     fun observeRecentCoughLogs(limit: Int = 50): Flow<List<CoughLog>> =
         coughLogDao.observeRecent(limit)
 
-    suspend fun addCoughLog(log: CoughLog): Long = coughLogDao.insert(log)
+    suspend fun addCoughLog(log: CoughLog): Long =
+        coughLogDao.insert(log).also { onDataChanged() }
 
-    suspend fun deleteCoughLog(log: CoughLog) = coughLogDao.delete(log)
+    suspend fun deleteCoughLog(log: CoughLog) {
+        coughLogDao.delete(log)
+        onDataChanged()
+    }
 
     // Growth Photos
     fun observeGrowthPhotos(dogId: Long): Flow<List<GrowthPhotoLog>> =
         growthPhotoLogDao.observeForDog(dogId)
 
-    suspend fun addGrowthPhoto(log: GrowthPhotoLog): Long = growthPhotoLogDao.insert(log)
+    fun observeRecentGrowthPhotos(limit: Int = 50): Flow<List<GrowthPhotoLog>> =
+        growthPhotoLogDao.observeRecent(limit)
 
-    suspend fun deleteGrowthPhoto(log: GrowthPhotoLog) = growthPhotoLogDao.delete(log)
+    suspend fun addGrowthPhoto(log: GrowthPhotoLog): Long =
+        growthPhotoLogDao.insert(log).also { onDataChanged() }
+
+    suspend fun updateGrowthPhoto(log: GrowthPhotoLog) {
+        growthPhotoLogDao.update(log)
+        onDataChanged()
+    }
+
+    suspend fun deleteGrowthPhoto(log: GrowthPhotoLog) {
+        growthPhotoLogDao.delete(log)
+        onDataChanged()
+    }
 
     // Medical Records (Banfield & Vet Summaries)
     fun observeMedicalRecords(dogId: Long): Flow<List<MedicalRecord>> =
@@ -146,9 +239,16 @@ class PackPulseRepository(
     fun observeAllMedicalRecords(): Flow<List<MedicalRecord>> =
         medicalRecordDao.observeAll()
 
-    suspend fun addMedicalRecord(record: MedicalRecord): Long = medicalRecordDao.insert(record)
+    suspend fun addMedicalRecord(record: MedicalRecord): Long =
+        medicalRecordDao.insert(record).also { onDataChanged() }
 
-    suspend fun updateMedicalRecord(record: MedicalRecord) = medicalRecordDao.update(record)
+    suspend fun updateMedicalRecord(record: MedicalRecord) {
+        medicalRecordDao.update(record)
+        onDataChanged()
+    }
 
-    suspend fun deleteMedicalRecord(record: MedicalRecord) = medicalRecordDao.delete(record)
+    suspend fun deleteMedicalRecord(record: MedicalRecord) {
+        medicalRecordDao.delete(record)
+        onDataChanged()
+    }
 }

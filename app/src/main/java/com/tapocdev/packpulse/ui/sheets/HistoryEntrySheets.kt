@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -45,6 +46,7 @@ import com.tapocdev.packpulse.data.local.entity.BathroomLog
 import com.tapocdev.packpulse.data.local.entity.CoughLog
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.storage.DogMediaStorage
+import com.tapocdev.packpulse.ui.components.rememberCameraMediaController
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -229,11 +231,31 @@ fun GrowthPhotoEntrySheet(
     var savedPhotoPath by rememberSaveable(dogId) { mutableStateOf("") }
     var notes by rememberSaveable(dogId) { mutableStateOf("") }
     var isImporting by rememberSaveable(dogId) { mutableStateOf(false) }
+    var cameraError by rememberSaveable(dogId) { mutableStateOf<String?>(null) }
+
+    val cameraController = rememberCameraMediaController(
+        prefix = "growth_$dogId",
+        onPhotoCaptured = { file ->
+            cameraError = null
+            isImporting = true
+            scope.launch {
+                val path = DogMediaStorage.saveGrowthPhotoFromFile(context, dogId, file)
+                if (path != null) {
+                    savedPhotoPath = path
+                } else {
+                    cameraError = "Could not save captured photo."
+                }
+                isImporting = false
+            }
+        },
+        onError = { msg -> cameraError = msg }
+    )
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            cameraError = null
             isImporting = true
             scope.launch {
                 val path = DogMediaStorage.saveGrowthPhotoFromUri(context, dogId, uri)
@@ -263,27 +285,48 @@ fun GrowthPhotoEntrySheet(
                 fontWeight = FontWeight.SemiBold
             )
 
-            OutlinedButton(
-                enabled = !isImporting,
-                onClick = {
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.PhotoLibrary,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    enabled = !isImporting,
+                    onClick = { cameraController.openPhotoCamera() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Take Photo")
+                }
+
+                OutlinedButton(
+                    enabled = !isImporting,
+                    onClick = {
+                        picker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhotoLibrary,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isImporting) "Saving..." else "Gallery")
+                }
+            }
+
+            if (cameraError != null) {
                 Text(
-                    when {
-                        isImporting -> "Saving full-res photo..."
-                        savedPhotoPath.isNotBlank() -> "Photo selected — Tap to replace"
-                        else -> "Pick Photo (Saved to growth_photos)"
-                    }
+                    text = cameraError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
                 )
             }
 

@@ -11,6 +11,7 @@ import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
+import com.tapocdev.packpulse.ui.components.dayStartEpochMs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +28,8 @@ enum class HistoryCategory(val label: String) {
     BATHROOM("Bathroom"),
     COUGH("Cough & Fatigue"),
     GROWTH_PHOTOS("Growth Photos"),
-    MEDICAL_RECORDS("Banfield Records"),
-    CUSTOM_TRACKERS("Custom & Labs")
+    CUSTOM_TRACKERS("Symptoms & Labs"),
+    MEDICAL_RECORDS("Banfield Records")
 }
 
 sealed interface TimelineEvent {
@@ -65,10 +66,16 @@ sealed interface TimelineEvent {
     }
 }
 
+data class TimelineDayGroup(
+    val dayStartEpochMs: Long,
+    val events: List<TimelineEvent>
+)
+
 data class DogHistoryUiState(
     val dogs: List<DogProfile> = emptyList(),
     val selectedDog: DogProfile? = null,
     val selectedCategory: HistoryCategory = HistoryCategory.ALL,
+    val selectedSymptomTrackerId: Long? = null,
     val bathroomLogs: List<BathroomLog> = emptyList(),
     val coughLogs: List<CoughLog> = emptyList(),
     val growthPhotos: List<GrowthPhotoLog> = emptyList(),
@@ -77,8 +84,15 @@ data class DogHistoryUiState(
     val customTrackers: List<HealthTracker> = emptyList(),
     val customTrackerEntries: List<CustomTrackerEntry> = emptyList(),
     val allChronologicalEvents: List<TimelineEvent> = emptyList(),
+    val filteredTimelineEvents: List<TimelineEvent> = emptyList(),
+    val timelineByDay: List<TimelineDayGroup> = emptyList(),
     val isLoading: Boolean = true
 ) {
+    val selectedSymptomTracker: HealthTracker?
+        get() = selectedSymptomTrackerId?.let { id ->
+            symptomTrackers.find { it.id == id } ?: customTrackers.find { it.id == id }
+        }
+
     fun countFor(category: HistoryCategory): Int = when (category) {
         HistoryCategory.ALL -> allChronologicalEvents.size
         HistoryCategory.BATHROOM -> bathroomLogs.size
@@ -86,6 +100,13 @@ data class DogHistoryUiState(
         HistoryCategory.GROWTH_PHOTOS -> growthPhotos.size
         HistoryCategory.MEDICAL_RECORDS -> medicalRecords.size
         HistoryCategory.CUSTOM_TRACKERS -> customTrackerEntries.size
+    }
+
+    fun countForTracker(tracker: HealthTracker): Int = when (tracker.builtInKey) {
+        HealthTracker.BUILTIN_URINATION -> bathroomLogs.size
+        HealthTracker.BUILTIN_COUGH -> coughLogs.size
+        HealthTracker.BUILTIN_FACIAL_GROWTH -> growthPhotos.size
+        else -> customTrackerEntries.count { it.trackerId == tracker.id }
     }
 }
 
@@ -96,6 +117,7 @@ class DogHistoryViewModel(
 ) : ViewModel() {
 
     private val _selectedCategory = MutableStateFlow(HistoryCategory.ALL)
+    private val _selectedSymptomTrackerId = MutableStateFlow<Long?>(null)
 
     private val dogsFlow: Flow<List<DogProfile>> = repository.observeDogs()
 
@@ -161,8 +183,9 @@ class DogHistoryViewModel(
     val uiState: StateFlow<DogHistoryUiState> = combine(
         dogsFlow,
         historyBundleFlow,
-        _selectedCategory
-    ) { dogs, bundle, category ->
+        _selectedCategory,
+        _selectedSymptomTrackerId
+    ) { dogs, bundle, category, requestedTrackerId ->
         val trackerById = bundle.trackers.associateBy { it.id }
         val symptomTrackers = bundle.trackers.filter {
             it.trackerCategory == HealthTracker.CATEGORY_SYMPTOM
@@ -170,6 +193,10 @@ class DogHistoryViewModel(
         val customTrackers = bundle.trackers.filter {
             it.trackerCategory != HealthTracker.CATEGORY_SYMPTOM
         }
+
+        // Only keep tracker filter if it belongs to the currently selected dog
+        val activeTrackerFilter = requestedTrackerId?.let { trackerById[it] }
+
         val merged = buildList<TimelineEvent> {
             bundle.bathroomLogs.forEach { add(TimelineEvent.Bathroom(it)) }
             bundle.coughLogs.forEach { add(TimelineEvent.Cough(it)) }
@@ -177,20 +204,58 @@ class DogHistoryViewModel(
             bundle.medicalRecords.forEach { add(TimelineEvent.Medical(it)) }
             bundle.customEntries.forEach { entry ->
                 val tracker = trackerById[entry.trackerId]
+                val effectiveType = when {
+                    tracker == null -> HealthTracker.TYPE_LAB_INPUT
+                    tracker.trackerCategory == HealthTracker.CATEGORY_SYMPTOM ->
+                        HealthTracker.normalizeSymptomType(tracker.trackerType)
+                    else -> tracker.trackerType
+                }
                 add(
                     TimelineEvent.CustomReading(
                         entry = entry,
                         trackerName = tracker?.name ?: "Custom Tracker",
-                        trackerType = tracker?.trackerType ?: HealthTracker.TYPE_LAB_INPUT
+                        trackerType = effectiveType
                     )
                 )
             }
         }.sortedByDescending { it.timestampEpochMs }
 
+        val filtered = if (activeTrackerFilter != null) {
+            when (activeTrackerFilter.builtInKey) {
+                HealthTracker.BUILTIN_URINATION -> merged.filterIsInstance<TimelineEvent.Bathroom>()
+                HealthTracker.BUILTIN_COUGH -> merged.filterIsInstance<TimelineEvent.Cough>()
+                HealthTracker.BUILTIN_FACIAL_GROWTH -> merged.filterIsInstance<TimelineEvent.GrowthPhoto>()
+                else -> merged.filter {
+                    it is TimelineEvent.CustomReading && it.entry.trackerId == activeTrackerFilter.id
+                }
+            }
+        } else {
+            when (category) {
+                HistoryCategory.ALL -> merged
+                HistoryCategory.BATHROOM -> merged.filterIsInstance<TimelineEvent.Bathroom>()
+                HistoryCategory.COUGH -> merged.filterIsInstance<TimelineEvent.Cough>()
+                HistoryCategory.GROWTH_PHOTOS -> merged.filterIsInstance<TimelineEvent.GrowthPhoto>()
+                HistoryCategory.MEDICAL_RECORDS -> merged.filterIsInstance<TimelineEvent.Medical>()
+                HistoryCategory.CUSTOM_TRACKERS -> merged.filterIsInstance<TimelineEvent.CustomReading>()
+            }
+        }
+
+        val groupedByDay = filtered
+            .groupBy { dayStartEpochMs(it.timestampEpochMs) }
+            .entries
+            .sortedByDescending { it.key }
+            .map { (dayStart, dayEvents) ->
+                TimelineDayGroup(
+                    dayStartEpochMs = dayStart,
+                    events = dayEvents.sortedByDescending { it.timestampEpochMs }
+                )
+            }
+
         DogHistoryUiState(
             dogs = dogs,
             selectedDog = bundle.dog,
             selectedCategory = category,
+            selectedSymptomTrackerId = activeTrackerFilter?.id,
             bathroomLogs = bundle.bathroomLogs,
             coughLogs = bundle.coughLogs,
             growthPhotos = bundle.growthPhotos,
@@ -199,6 +264,8 @@ class DogHistoryViewModel(
             customTrackers = customTrackers,
             customTrackerEntries = bundle.customEntries,
             allChronologicalEvents = merged,
+            filteredTimelineEvents = filtered,
+            timelineByDay = groupedByDay,
             isLoading = false
         )
     }.stateIn(
@@ -208,11 +275,20 @@ class DogHistoryViewModel(
     )
 
     fun selectDog(dogId: Long) {
+        _selectedSymptomTrackerId.value = null
         selectedDogStore.selectDog(dogId)
     }
 
     fun selectCategory(category: HistoryCategory) {
+        _selectedSymptomTrackerId.value = null
         _selectedCategory.value = category
+    }
+
+    fun selectSymptomTracker(trackerId: Long?) {
+        _selectedSymptomTrackerId.value = trackerId
+        if (trackerId != null) {
+            _selectedCategory.value = HistoryCategory.ALL
+        }
     }
 
     fun addBathroomLog(dogId: Long, bathroomType: String, notes: String) {

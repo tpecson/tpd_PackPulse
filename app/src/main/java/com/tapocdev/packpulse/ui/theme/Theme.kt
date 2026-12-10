@@ -10,7 +10,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
-private val DarkColorScheme = darkColorScheme(
+internal val PackPulseDarkColorScheme = darkColorScheme(
     primary = TealPrimaryDark,
     onPrimary = TealOnPrimaryDark,
     primaryContainer = TealPrimaryContainerDark,
@@ -25,7 +25,7 @@ private val DarkColorScheme = darkColorScheme(
     onTertiaryContainer = AmberOnTertiaryContainerDark
 )
 
-private val LightColorScheme = lightColorScheme(
+internal val PackPulseLightColorScheme = lightColorScheme(
     primary = TealPrimaryLight,
     onPrimary = TealOnPrimaryLight,
     primaryContainer = TealPrimaryContainerLight,
@@ -51,8 +51,8 @@ fun PackPulseTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+        darkTheme -> PackPulseDarkColorScheme
+        else -> PackPulseLightColorScheme
     }
 
     MaterialTheme(

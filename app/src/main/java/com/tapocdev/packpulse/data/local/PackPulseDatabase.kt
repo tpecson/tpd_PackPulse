@@ -14,6 +14,7 @@ import com.tapocdev.packpulse.data.local.dao.GrowthPhotoLogDao
 import com.tapocdev.packpulse.data.local.dao.HealthTrackerDao
 import com.tapocdev.packpulse.data.local.dao.MeasurementLogDao
 import com.tapocdev.packpulse.data.local.dao.MedicalRecordDao
+import com.tapocdev.packpulse.data.local.dao.MedicationDoseLogDao
 import com.tapocdev.packpulse.data.local.dao.MedicationScheduleDao
 import com.tapocdev.packpulse.data.local.entity.BathroomLog
 import com.tapocdev.packpulse.data.local.entity.CoughLog
@@ -23,6 +24,7 @@ import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
+import com.tapocdev.packpulse.data.local.entity.MedicationDoseLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,7 @@ import kotlinx.coroutines.launch
         DogProfile::class,
         MeasurementLog::class,
         MedicationSchedule::class,
+        MedicationDoseLog::class,
         BathroomLog::class,
         CoughLog::class,
         GrowthPhotoLog::class,
@@ -41,13 +44,14 @@ import kotlinx.coroutines.launch
         HealthTracker::class,
         CustomTrackerEntry::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class PackPulseDatabase : RoomDatabase() {
     abstract fun dogProfileDao(): DogProfileDao
     abstract fun measurementLogDao(): MeasurementLogDao
     abstract fun medicationScheduleDao(): MedicationScheduleDao
+    abstract fun medicationDoseLogDao(): MedicationDoseLogDao
     abstract fun bathroomLogDao(): BathroomLogDao
     abstract fun coughLogDao(): CoughLogDao
     abstract fun growthPhotoLogDao(): GrowthPhotoLogDao
@@ -104,6 +108,29 @@ abstract class PackPulseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN prescriptionPhotoPath TEXT")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN prescriptionTranscript TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `medication_dose_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `medicationId` INTEGER NOT NULL,
+                        `dogId` INTEGER NOT NULL,
+                        `timestampEpochMs` INTEGER NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        FOREIGN KEY(`medicationId`) REFERENCES `medication_schedules`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`dogId`) REFERENCES `dog_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medication_dose_logs_medicationId` ON `medication_dose_logs` (`medicationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medication_dose_logs_dogId` ON `medication_dose_logs` (`dogId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medication_dose_logs_timestampEpochMs` ON `medication_dose_logs` (`timestampEpochMs`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PackPulseDatabase? = null
 
@@ -120,7 +147,7 @@ abstract class PackPulseDatabase : RoomDatabase() {
                 PackPulseDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(
                     object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {

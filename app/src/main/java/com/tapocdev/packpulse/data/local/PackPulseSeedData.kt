@@ -77,7 +77,7 @@ object PackPulseSeedData {
                 database.bathroomLogDao().insert(
                     BathroomLog(
                         dogId = bellaId,
-                        timestampEpochMs = now - 3_600_000L * 4,
+                        timestampEpochMs = now - 1_800_000L,
                         bathroomType = BathroomLog.TYPE_NORMAL_URINATION,
                         notes = "Good volume after morning Proin dose."
                     )
@@ -130,7 +130,7 @@ object PackPulseSeedData {
                 database.coughLogDao().insert(
                     CoughLog(
                         dogId = maxId,
-                        timestampEpochMs = now - 3_600_000L * 6,
+                        timestampEpochMs = now - 2_700_000L,
                         fatigueLevel = CoughLog.FATIGUE_MILD,
                         episodeTag = "After walk",
                         notes = "Brief dry cough after brisk yard play; settled in 2 minutes."
