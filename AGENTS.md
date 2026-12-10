@@ -2,7 +2,7 @@
 
 ## App Identity & Purpose
 - **App Name:** PackPulse
-- **Package Name:** `com.packpulse.app`
+- **Package Name:** `com.tapocdev.packpulse`
 - **Purpose:** Local-first multi-dog health monitoring and medical record hub designed for a household with 3 dogs, pairing a home-screen interactive widget with an adaptive Android app.
 
 ## Target Hardware & OS Compatibility
