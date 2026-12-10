@@ -7,7 +7,10 @@ import com.tapocdev.packpulse.data.local.PackPulseDatabase
 import com.tapocdev.packpulse.data.local.PackPulseSeedData
 import com.tapocdev.packpulse.data.local.entity.BathroomLog
 import com.tapocdev.packpulse.data.local.entity.CoughLog
+import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
+import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
+import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
@@ -46,7 +49,7 @@ class PackPulseDatabaseTest {
     }
 
     @Test
-    fun seedIfEmpty_insertsThreeSampleDogsOnceAndIsIdempotent() = runTest {
+    fun seedIfEmpty_insertsThreeSampleDogsTrackersAndProinIdempotently() = runTest {
         val firstRun = PackPulseSeedData.seedIfEmpty(database)
         val secondRun = PackPulseSeedData.seedIfEmpty(database)
 
@@ -62,10 +65,41 @@ class PackPulseDatabaseTest {
         val activeMeds = repository.observeActiveMedications().first()
         assertEquals(1, activeMeds.size)
         assertTrue(activeMeds.first().medicationName.contains("Proin", ignoreCase = true))
+
+        val bellaTrackers = repository.observeTrackersForDog(dogs[0].id).first()
+        assertTrue(
+            bellaTrackers.any {
+                it.builtInKey == HealthTracker.BUILTIN_URINATION &&
+                    it.trackerType == HealthTracker.TYPE_COUNTER &&
+                    it.active
+            }
+        )
+        val maxTrackers = repository.observeTrackersForDog(dogs[1].id).first()
+        assertTrue(
+            maxTrackers.any {
+                it.builtInKey == HealthTracker.BUILTIN_COUGH &&
+                    it.trackerType == HealthTracker.TYPE_COUNTER &&
+                    it.active
+            }
+        )
+        val lunaTrackers = repository.observeTrackersForDog(dogs[2].id).first()
+        assertTrue(
+            lunaTrackers.any {
+                it.builtInKey == HealthTracker.BUILTIN_FACIAL_GROWTH &&
+                    it.trackerType == HealthTracker.TYPE_IMAGE_MEDIA &&
+                    it.active
+            }
+        )
+
+        assertEquals(HealthTracker.TYPE_COUNTER, HealthTracker.normalizeSymptomType(HealthTracker.TYPE_URINATION_TRACKER))
+        assertEquals(HealthTracker.TYPE_COUNTER, HealthTracker.normalizeSymptomType(HealthTracker.TYPE_COUGH_TRACKER))
+        assertEquals(HealthTracker.TYPE_COUNTER, HealthTracker.normalizeSymptomType(HealthTracker.TYPE_SYMPTOM_EVENT))
+        assertEquals(HealthTracker.TYPE_NUMERICAL_INPUT, HealthTracker.normalizeSymptomType(HealthTracker.TYPE_NUMERICAL_INPUT))
+        assertEquals(HealthTracker.TYPE_IMAGE_MEDIA, HealthTracker.normalizeSymptomType(HealthTracker.TYPE_IMAGE_MEDIA))
     }
 
     @Test
-    fun updateDogProfile_persistsEditsAndEmitsViaFlow() = runTest {
+    fun updateDogProfileAndAvatar_persistsEditsAndEmitsViaFlow() = runTest {
         repository.ensureSeeded()
         val original = repository.observeDogs().first().first()
 
@@ -74,7 +108,9 @@ class PackPulseDatabaseTest {
             breed = "Yellow Lab",
             heightCm = 55.5,
             weightKg = 25.0,
-            notes = "Updated urinary schedule notes"
+            notes = "Updated urinary schedule notes",
+            avatarPath = "/tmp/dog_1.jpg",
+            avatarPreset = DogProfile.AVATAR_SHIELD
         )
         repository.updateDog(edited)
 
@@ -83,7 +119,7 @@ class PackPulseDatabaseTest {
     }
 
     @Test
-    fun allSixHealthLogTables_insertObserveAndCascadeOnDelete() = runTest {
+    fun measurementBaselineSyncAndCustomLabTrackers_persistAndCascadeOnDelete() = runTest {
         repository.ensureSeeded()
         val dogs = repository.observeDogs().first()
         val urinaryDogId = dogs[0].id
@@ -91,16 +127,44 @@ class PackPulseDatabaseTest {
         val growthDogId = dogs[2].id
 
         repository.addMeasurement(
-            MeasurementLog(
+            log = MeasurementLog(
                 dogId = growthDogId,
                 timestampEpochMs = 1_700_000_000_000L,
-                weightKg = 27.1,
-                heightCm = 56.0,
+                weightKg = 27.6,
+                heightCm = 56.2,
                 measurementLabel = "Facial growth diameter",
                 measurementValue = "8 mm",
                 notes = "Baseline caliper check"
+            ),
+            updateDogBaseline = true
+        )
+        val updatedLuna = repository.observeDog(growthDogId).first()
+        assertEquals(27.6, updatedLuna?.weightKg ?: 0.0, 0.001)
+        assertEquals(56.2, updatedLuna?.heightCm ?: 0.0, 0.001)
+
+        val wbcTrackerId = repository.addTracker(
+            HealthTracker(
+                dogId = urinaryDogId,
+                name = "White Blood Cell Count",
+                trackerCategory = HealthTracker.CATEGORY_CUSTOM,
+                trackerType = HealthTracker.TYPE_LAB_INPUT,
+                unit = "K/µL",
+                referenceRange = "5.5 - 16.9 K/µL",
+                active = true,
+                createdAtEpochMs = 1_700_000_050_000L
             )
         )
+        repository.addCustomTrackerEntry(
+            CustomTrackerEntry(
+                trackerId = wbcTrackerId,
+                dogId = urinaryDogId,
+                timestampEpochMs = 1_700_000_060_000L,
+                valueText = "11.4",
+                unit = "K/µL",
+                notes = "Banfield CBC panel"
+            )
+        )
+
         repository.addMedication(
             MedicationSchedule(
                 dogId = coughDogId,
@@ -115,8 +179,8 @@ class PackPulseDatabaseTest {
             BathroomLog(
                 dogId = urinaryDogId,
                 timestampEpochMs = 1_700_000_100_000L,
-                bathroomType = BathroomLog.TYPE_NORMAL_URINATION,
-                notes = "Morning backyard trip"
+                bathroomType = BathroomLog.TYPE_FREQUENT_SMALL_VOLUME,
+                notes = "Evening yard trip"
             )
         )
         repository.addCoughLog(
@@ -148,16 +212,18 @@ class PackPulseDatabaseTest {
             )
         )
 
-        assertEquals(1, repository.observeMeasurements(growthDogId).first().size)
+        assertTrue(repository.observeMeasurements(growthDogId).first().size >= 2)
         assertEquals(1, repository.observeMedications(coughDogId).first().size)
-        assertEquals(1, repository.observeBathroomLogs(urinaryDogId).first().size)
-        assertEquals(1, repository.observeCoughLogs(coughDogId).first().size)
+        assertTrue(repository.observeBathroomLogs(urinaryDogId).first().size >= 2)
+        assertTrue(repository.observeCoughLogs(coughDogId).first().size >= 2)
         assertEquals(1, repository.observeGrowthPhotos(growthDogId).first().size)
-        assertEquals(1, repository.observeMedicalRecords(urinaryDogId).first().size)
+        assertTrue(repository.observeMedicalRecords(urinaryDogId).first().size >= 2)
+        assertEquals(1, repository.observeCustomTrackerEntries(urinaryDogId).first().size)
 
-        // Verify cascading delete removes child logs cleanly
+        // Verify cascading delete removes child logs & custom tracker entries cleanly
         repository.deleteDog(dogs[0])
         assertEquals(0, repository.observeBathroomLogs(urinaryDogId).first().size)
         assertEquals(0, repository.observeMedicalRecords(urinaryDogId).first().size)
+        assertEquals(0, repository.observeCustomTrackerEntries(urinaryDogId).first().size)
     }
 }

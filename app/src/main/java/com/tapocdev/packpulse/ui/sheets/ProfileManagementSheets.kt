@@ -1,0 +1,1102 @@
+package com.tapocdev.packpulse.ui.sheets
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExposurePlus1
+import androidx.compose.material.icons.filled.PermMedia
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.tapocdev.packpulse.data.local.entity.DogProfile
+import com.tapocdev.packpulse.data.local.entity.HealthTracker
+import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
+import com.tapocdev.packpulse.data.storage.DogMediaStorage
+import com.tapocdev.packpulse.ui.components.AvatarPresetBadge
+import com.tapocdev.packpulse.ui.components.DogAvatar
+import com.tapocdev.packpulse.ui.viewmodel.SymptomTrackerTemplate
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ProfilePictureSheet(
+    dog: DogProfile,
+    onDismiss: () -> Unit,
+    onSaveAvatar: (avatarPath: String?, avatarPreset: String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var selectedPath by rememberSaveable(dog.id) { mutableStateOf(dog.avatarPath) }
+    var selectedPreset by rememberSaveable(dog.id) { mutableStateOf(dog.avatarPreset) }
+    var isSavingPhoto by rememberSaveable(dog.id) { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isSavingPhoto = true
+            scope.launch {
+                val savedPath = DogMediaStorage.saveDogAvatarFromUri(context, dog.id, uri)
+                if (savedPath != null) {
+                    selectedPath = savedPath
+                }
+                isSavingPhoto = false
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Change ${dog.name}'s Picture",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            DogAvatar(
+                dog = dog.copy(avatarPath = selectedPath, avatarPreset = selectedPreset),
+                size = 96.dp,
+                selected = true
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    enabled = !isSavingPhoto,
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhotoLibrary,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (isSavingPhoto) "Importing..." else "Choose Photo")
+                }
+
+                if (!selectedPath.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = { selectedPath = null }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Restore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Use Default")
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = "Default Avatar Style",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.fillMaxWidth()
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                DogProfile.defaultPresets.forEach { preset ->
+                    AvatarPresetBadge(
+                        preset = preset,
+                        selected = selectedPath == null && selectedPreset == preset,
+                        onClick = {
+                            selectedPreset = preset
+                            selectedPath = null
+                        }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    enabled = !isSavingPhoto,
+                    onClick = { onSaveAvatar(selectedPath, selectedPreset) }
+                ) {
+                    Text("Save Avatar")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun MeasurementEntrySheet(
+    dog: DogProfile,
+    onDismiss: () -> Unit,
+    onSave: (
+        weightKg: Double?,
+        heightCm: Double?,
+        measurementLabel: String,
+        measurementValue: String,
+        notes: String,
+        updateBaseline: Boolean
+    ) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var weightText by rememberSaveable(dog.id) { mutableStateOf(dog.weightKg?.toString().orEmpty()) }
+    var heightText by rememberSaveable(dog.id) { mutableStateOf(dog.heightCm?.toString().orEmpty()) }
+    var customLabel by rememberSaveable(dog.id) { mutableStateOf("") }
+    var customValue by rememberSaveable(dog.id) { mutableStateOf("") }
+    var notes by rememberSaveable(dog.id) { mutableStateOf("") }
+    var updateBaseline by rememberSaveable(dog.id) { mutableStateOf(true) }
+
+    val parsedWeight = weightText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val parsedHeight = heightText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val weightInvalid = weightText.trim().isNotEmpty() && parsedWeight == null
+    val heightInvalid = heightText.trim().isNotEmpty() && parsedHeight == null
+    val hasAnyValue = parsedWeight != null || parsedHeight != null ||
+        (customLabel.trim().isNotEmpty() && customValue.trim().isNotEmpty())
+    val canSave = hasAnyValue && !weightInvalid && !heightInvalid
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Log Measurement for ${dog.name}",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = weightText,
+                    onValueChange = { weightText = it },
+                    label = { Text("Weight (kg)") },
+                    singleLine = true,
+                    isError = weightInvalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = heightText,
+                    onValueChange = { heightText = it },
+                    label = { Text("Height (cm)") },
+                    singleLine = true,
+                    isError = heightInvalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Checkbox(
+                    checked = updateBaseline,
+                    onCheckedChange = { updateBaseline = it }
+                )
+                Text(
+                    text = "Update ${dog.name}'s current profile weight & height",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = "Custom Body / Growth Measurement",
+                style = MaterialTheme.typography.titleSmall
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("Facial growth diameter", "Chest girth", "Waist circumference", "Resting respiratory rate").forEach { preset ->
+                    AssistChip(
+                        onClick = { customLabel = preset },
+                        label = { Text(preset) }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = customLabel,
+                onValueChange = { customLabel = it },
+                label = { Text("Measurement Label") },
+                placeholder = { Text("e.g., Facial growth diameter") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = customValue,
+                onValueChange = { customValue = it },
+                label = { Text("Value & Unit") },
+                placeholder = { Text("e.g., 8.0 mm") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Notes") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    enabled = canSave,
+                    onClick = {
+                        onSave(
+                            parsedWeight,
+                            parsedHeight,
+                            customLabel,
+                            customValue,
+                            notes,
+                            updateBaseline
+                        )
+                    }
+                ) {
+                    Text("Save Measurement")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun MedicationEditorSheet(
+    dogName: String,
+    initialSchedule: MedicationSchedule,
+    onDismiss: () -> Unit,
+    onSave: (MedicationSchedule) -> Unit,
+    onDelete: ((MedicationSchedule) -> Unit)? = null
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isEditing = initialSchedule.id != 0L
+
+    var medicationName by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.medicationName) }
+    var dosage by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.dosage) }
+    var timesPerDayText by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(initialSchedule.timesPerDay.coerceAtLeast(1).toString())
+    }
+    var scheduleNotes by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.scheduleNotes) }
+    var active by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.active) }
+
+    val parsedTimes = timesPerDayText.trim().toIntOrNull()
+    val timesInvalid = parsedTimes == null || parsedTimes <= 0
+    val canSave = medicationName.trim().isNotEmpty() && dosage.trim().isNotEmpty() && !timesInvalid
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (isEditing) "Edit Medication" else "Add Medication for $dogName",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            if (!isEditing) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(
+                        onClick = {
+                            medicationName = "Proin (Phenylpropanolamine)"
+                            dosage = "25 mg chewable"
+                            timesPerDayText = "2"
+                            scheduleNotes = "Give with morning and evening meals."
+                        },
+                        label = { Text("Quick-fill Proin 25 mg BID") }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = medicationName,
+                onValueChange = { medicationName = it },
+                label = { Text("Medication Name *") },
+                placeholder = { Text("e.g., Proin (Phenylpropanolamine)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = dosage,
+                    onValueChange = { dosage = it },
+                    label = { Text("Dosage *") },
+                    placeholder = { Text("e.g., 25 mg") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.4f)
+                )
+                OutlinedTextField(
+                    value = timesPerDayText,
+                    onValueChange = { timesPerDayText = it },
+                    label = { Text("Times / Day *") },
+                    singleLine = true,
+                    isError = timesInvalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            OutlinedTextField(
+                value = scheduleNotes,
+                onValueChange = { scheduleNotes = it },
+                label = { Text("Dosing Schedule & Notes") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Active Prescription",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Switch(
+                    checked = active,
+                    onCheckedChange = { active = it }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isEditing && onDelete != null) {
+                    TextButton(onClick = { onDelete(initialSchedule) }) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Delete")
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+
+                Row {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        enabled = canSave,
+                        onClick = {
+                            onSave(
+                                initialSchedule.copy(
+                                    medicationName = medicationName.trim(),
+                                    dosage = dosage.trim(),
+                                    timesPerDay = parsedTimes ?: 1,
+                                    scheduleNotes = scheduleNotes.trim(),
+                                    active = active
+                                )
+                            )
+                        }
+                    ) {
+                        Text("Save")
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SymptomTrackerSheet(
+    dogName: String,
+    initialTracker: HealthTracker,
+    availableTemplates: List<SymptomTrackerTemplate>,
+    onDismiss: () -> Unit,
+    onSave: (HealthTracker) -> Unit,
+    onDelete: ((HealthTracker) -> Unit)? = null
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isEditing = initialTracker.id != 0L
+
+    var name by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.name) }
+    var trackerType by rememberSaveable(initialTracker.id) {
+        mutableStateOf(
+            HealthTracker.normalizeSymptomType(
+                initialTracker.trackerType.ifBlank { HealthTracker.TYPE_COUNTER }
+            )
+        )
+    }
+    var builtInKey by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.builtInKey) }
+    var unit by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.unit) }
+    var notes by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.notes) }
+    var active by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.active) }
+
+    val canSave = name.trim().isNotEmpty()
+    val isTemplateMatch = availableTemplates.any { it.name.equals(name.trim(), ignoreCase = true) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (isEditing) "Edit Symptom Tracker" else "Add Symptom Tracker for $dogName",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Text(
+                text = "Select Symptom Tracker",
+                style = MaterialTheme.typography.labelLarge
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                availableTemplates.forEach { template ->
+                    val selected = name.trim().equals(template.name, ignoreCase = true)
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            name = template.name
+                            trackerType = HealthTracker.normalizeSymptomType(template.trackerType)
+                            builtInKey = template.builtInKey
+                            unit = template.unit
+                            if (notes.isBlank() || isTemplateMatch) {
+                                notes = template.notes
+                            }
+                        },
+                        label = { Text(template.name) }
+                    )
+                }
+                if (!isEditing) {
+                    FilterChip(
+                        selected = !isTemplateMatch && name.isNotBlank(),
+                        onClick = {
+                            name = ""
+                            builtInKey = null
+                            unit = ""
+                            notes = ""
+                        },
+                        label = { Text("+ New Symptom") }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { updated ->
+                    name = updated
+                    val matched = availableTemplates.firstOrNull {
+                        it.name.equals(updated.trim(), ignoreCase = true)
+                    }
+                    builtInKey = matched?.builtInKey
+                },
+                label = { Text("Tracker Name *") },
+                placeholder = { Text("e.g., Cough Tracker, Urination Tracker, Sneezing") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(
+                text = "Symptom Input Type",
+                style = MaterialTheme.typography.labelLarge
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HealthTracker.symptomInputTypes.forEach { type ->
+                    val icon = when (type) {
+                        HealthTracker.TYPE_COUNTER -> Icons.Default.ExposurePlus1
+                        HealthTracker.TYPE_NUMERICAL_INPUT -> Icons.Default.Pin
+                        else -> Icons.Default.PermMedia
+                    }
+                    FilterChip(
+                        selected = trackerType == type,
+                        onClick = { trackerType = type },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(HealthTracker.displayTypeLabel(type)) }
+                    )
+                }
+            }
+
+            if (trackerType == HealthTracker.TYPE_NUMERICAL_INPUT) {
+                OutlinedTextField(
+                    value = unit,
+                    onValueChange = { unit = it },
+                    label = { Text("Unit (optional)") },
+                    placeholder = { Text("e.g., mm, °F, breaths/min") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Tracking Guidance / Notes") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Tracker Enabled",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Switch(
+                    checked = active,
+                    onCheckedChange = { active = it }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isEditing && onDelete != null) {
+                    TextButton(onClick = { onDelete(initialTracker) }) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Delete")
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+
+                Row {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        enabled = canSave,
+                        onClick = {
+                            onSave(
+                                initialTracker.copy(
+                                    name = name.trim(),
+                                    trackerCategory = HealthTracker.CATEGORY_SYMPTOM,
+                                    trackerType = trackerType,
+                                    builtInKey = builtInKey,
+                                    unit = if (trackerType == HealthTracker.TYPE_NUMERICAL_INPUT) unit.trim() else "",
+                                    notes = notes.trim(),
+                                    active = active
+                                )
+                            )
+                        }
+                    ) {
+                        Text("Save")
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun CustomTrackerSheet(
+    dogName: String,
+    initialTracker: HealthTracker,
+    onDismiss: () -> Unit,
+    onSave: (HealthTracker) -> Unit,
+    onDelete: ((HealthTracker) -> Unit)? = null
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isEditing = initialTracker.id != 0L
+
+    var name by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.name) }
+    var trackerType by rememberSaveable(initialTracker.id) {
+        mutableStateOf(
+            initialTracker.trackerType.ifBlank { HealthTracker.TYPE_LAB_INPUT }
+        )
+    }
+    var unit by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.unit) }
+    var referenceRange by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.referenceRange) }
+    var notes by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.notes) }
+    var active by rememberSaveable(initialTracker.id) { mutableStateOf(initialTracker.active) }
+
+    val canSave = name.trim().isNotEmpty()
+    val customTypes = listOf(
+        HealthTracker.TYPE_LAB_INPUT,
+        HealthTracker.TYPE_NUMERIC,
+        HealthTracker.TYPE_RATING,
+        HealthTracker.TYPE_TEXT_NOTE
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (isEditing) "Edit Custom Tracker" else "Add Future Tracker for $dogName",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            if (!isEditing) {
+                Text(
+                    text = "Quick Templates",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssistChip(
+                        onClick = {
+                            name = "White Blood Cell Count"
+                            trackerType = HealthTracker.TYPE_LAB_INPUT
+                            unit = "K/µL"
+                            referenceRange = "5.5 - 16.9 K/µL"
+                            notes = "Track CBC WBC values from Banfield blood panels."
+                        },
+                        label = { Text("White Blood Cell Count (Lab Input)") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            name = "BUN / Creatinine"
+                            trackerType = HealthTracker.TYPE_LAB_INPUT
+                            unit = "mg/dL"
+                            referenceRange = "7 - 27 mg/dL"
+                            notes = "Kidney panel lab monitoring."
+                        },
+                        label = { Text("BUN / Creatinine (Lab)") }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Tracker Name *") },
+                placeholder = { Text("e.g., White Blood Cell Count") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(
+                text = "Tracker Type",
+                style = MaterialTheme.typography.labelLarge
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                customTypes.forEach { type ->
+                    FilterChip(
+                        selected = trackerType == type,
+                        onClick = { trackerType = type },
+                        label = { Text(HealthTracker.displayTypeLabel(type)) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = unit,
+                    onValueChange = { unit = it },
+                    label = { Text("Unit (optional)") },
+                    placeholder = { Text("e.g., K/µL") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = referenceRange,
+                    onValueChange = { referenceRange = it },
+                    label = { Text("Normal Range") },
+                    placeholder = { Text("e.g., 5.5 - 16.9") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.2f)
+                )
+            }
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Notes / Context") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Tracker Active",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Switch(
+                    checked = active,
+                    onCheckedChange = { active = it }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isEditing && onDelete != null) {
+                    TextButton(onClick = { onDelete(initialTracker) }) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Delete")
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+
+                Row {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        enabled = canSave,
+                        onClick = {
+                            onSave(
+                                initialTracker.copy(
+                                    name = name.trim(),
+                                    trackerCategory = HealthTracker.CATEGORY_CUSTOM,
+                                    trackerType = trackerType,
+                                    builtInKey = null,
+                                    unit = unit.trim(),
+                                    referenceRange = referenceRange.trim(),
+                                    notes = notes.trim(),
+                                    active = active
+                                )
+                            )
+                        }
+                    ) {
+                        Text("Save Tracker")
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomTrackerLogSheet(
+    tracker: HealthTracker,
+    onDismiss: () -> Unit,
+    onSave: (valueText: String, notes: String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val effectiveType = if (tracker.trackerCategory == HealthTracker.CATEGORY_SYMPTOM) {
+        HealthTracker.normalizeSymptomType(tracker.trackerType)
+    } else {
+        tracker.trackerType
+    }
+
+    var valueText by rememberSaveable(tracker.id) {
+        mutableStateOf(if (effectiveType == HealthTracker.TYPE_COUNTER) "1" else "")
+    }
+    var notes by rememberSaveable(tracker.id) { mutableStateOf("") }
+    var isImportingMedia by rememberSaveable(tracker.id) { mutableStateOf(false) }
+
+    val mediaPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isImportingMedia = true
+            scope.launch {
+                val savedPath = DogMediaStorage.saveSymptomMediaFromUri(context, tracker.dogId, uri)
+                if (savedPath != null) {
+                    valueText = savedPath
+                }
+                isImportingMedia = false
+            }
+        }
+    }
+
+    val keyboardType = when (effectiveType) {
+        HealthTracker.TYPE_LAB_INPUT,
+        HealthTracker.TYPE_NUMERIC,
+        HealthTracker.TYPE_NUMERICAL_INPUT -> KeyboardType.Decimal
+        HealthTracker.TYPE_COUNTER,
+        HealthTracker.TYPE_RATING -> KeyboardType.Number
+        else -> KeyboardType.Text
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Log ${tracker.name}",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = buildString {
+                    append(HealthTracker.displayTypeLabel(effectiveType))
+                    if (tracker.referenceRange.isNotBlank()) {
+                        append(" • Ref: ${tracker.referenceRange}")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            when (effectiveType) {
+                HealthTracker.TYPE_COUNTER -> {
+                    val currentCount = valueText.trim().toIntOrNull() ?: 1
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        IconButton(
+                            onClick = { valueText = (currentCount - 1).coerceAtLeast(1).toString() }
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "Decrease count")
+                        }
+                        OutlinedTextField(
+                            value = valueText,
+                            onValueChange = { valueText = it },
+                            label = { Text("Count *") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { valueText = (currentCount + 1).toString() }
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Increase count")
+                        }
+                    }
+                }
+
+                HealthTracker.TYPE_IMAGE_MEDIA -> {
+                    OutlinedButton(
+                        enabled = !isImportingMedia,
+                        onClick = {
+                            mediaPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PermMedia,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            when {
+                                isImportingMedia -> "Saving photo/video..."
+                                valueText.isNotBlank() -> "Media attached — Tap to replace"
+                                else -> "Select Photo or Video"
+                            }
+                        )
+                    }
+                    if (valueText.isNotBlank()) {
+                        val kind = if (DogMediaStorage.isVideoPath(valueText)) "Video" else "Photo"
+                        Text(
+                            text = "$kind saved locally: ${valueText.substringAfterLast('/')}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                else -> {
+                    OutlinedTextField(
+                        value = valueText,
+                        onValueChange = { valueText = it },
+                        label = {
+                            val unitLabel = if (tracker.unit.isNotBlank()) " (${tracker.unit})" else ""
+                            Text("Value$unitLabel *")
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Notes / Context") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    enabled = !isImportingMedia && valueText.trim().isNotEmpty(),
+                    onClick = { onSave(valueText, notes) }
+                ) {
+                    Text("Save Entry")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}

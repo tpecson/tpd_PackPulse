@@ -4,18 +4,23 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.tapocdev.packpulse.data.local.dao.BathroomLogDao
 import com.tapocdev.packpulse.data.local.dao.CoughLogDao
+import com.tapocdev.packpulse.data.local.dao.CustomTrackerEntryDao
 import com.tapocdev.packpulse.data.local.dao.DogProfileDao
 import com.tapocdev.packpulse.data.local.dao.GrowthPhotoLogDao
+import com.tapocdev.packpulse.data.local.dao.HealthTrackerDao
 import com.tapocdev.packpulse.data.local.dao.MeasurementLogDao
 import com.tapocdev.packpulse.data.local.dao.MedicalRecordDao
 import com.tapocdev.packpulse.data.local.dao.MedicationScheduleDao
 import com.tapocdev.packpulse.data.local.entity.BathroomLog
 import com.tapocdev.packpulse.data.local.entity.CoughLog
+import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
+import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
@@ -32,9 +37,11 @@ import kotlinx.coroutines.launch
         BathroomLog::class,
         CoughLog::class,
         GrowthPhotoLog::class,
-        MedicalRecord::class
+        MedicalRecord::class,
+        HealthTracker::class,
+        CustomTrackerEntry::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class PackPulseDatabase : RoomDatabase() {
@@ -45,9 +52,57 @@ abstract class PackPulseDatabase : RoomDatabase() {
     abstract fun coughLogDao(): CoughLogDao
     abstract fun growthPhotoLogDao(): GrowthPhotoLogDao
     abstract fun medicalRecordDao(): MedicalRecordDao
+    abstract fun healthTrackerDao(): HealthTrackerDao
+    abstract fun customTrackerEntryDao(): CustomTrackerEntryDao
 
     companion object {
         private const val DATABASE_NAME = "packpulse.db"
+
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN avatarPath TEXT")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN avatarPreset TEXT NOT NULL DEFAULT 'PAW'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `health_trackers` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `dogId` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `trackerCategory` TEXT NOT NULL,
+                        `trackerType` TEXT NOT NULL,
+                        `builtInKey` TEXT,
+                        `unit` TEXT NOT NULL,
+                        `referenceRange` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `active` INTEGER NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        FOREIGN KEY(`dogId`) REFERENCES `dog_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_health_trackers_dogId` ON `health_trackers` (`dogId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_health_trackers_trackerCategory` ON `health_trackers` (`trackerCategory`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `custom_tracker_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `trackerId` INTEGER NOT NULL,
+                        `dogId` INTEGER NOT NULL,
+                        `timestampEpochMs` INTEGER NOT NULL,
+                        `valueText` TEXT NOT NULL,
+                        `unit` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        FOREIGN KEY(`trackerId`) REFERENCES `health_trackers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`dogId`) REFERENCES `dog_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_tracker_entries_trackerId` ON `custom_tracker_entries` (`trackerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_tracker_entries_dogId` ON `custom_tracker_entries` (`dogId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_tracker_entries_timestampEpochMs` ON `custom_tracker_entries` (`timestampEpochMs`)")
+            }
+        }
 
         @Volatile
         private var INSTANCE: PackPulseDatabase? = null
@@ -65,6 +120,7 @@ abstract class PackPulseDatabase : RoomDatabase() {
                 PackPulseDatabase::class.java,
                 DATABASE_NAME
             )
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(
                     object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
