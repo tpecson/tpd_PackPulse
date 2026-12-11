@@ -23,7 +23,6 @@ import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,7 +48,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
@@ -71,16 +69,17 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -646,138 +645,145 @@ private fun GrowthPhotoCameraXView(
         )
     }
 
-    val viewfinderContent: @Composable (Modifier) -> Unit = { modifier ->
-        Box(
-            modifier = modifier
-                .background(Color.Black)
-        ) {
-            AndroidView(
-                factory = {
-                    previewView.apply {
-                        setOnTouchListener { view, event ->
-                            if (event.action == MotionEvent.ACTION_UP) {
-                                val factory = meteringPointFactory
-                                val point = factory.createPoint(event.x, event.y)
-                                val action = FocusMeteringAction.Builder(point)
-                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                                    .build()
-                                boundCamera?.cameraControl?.startFocusAndMetering(action)
-                                view.performClick()
-                            }
-                            true
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+    PackPulseTheme(darkTheme = true) {
+        val hudContainerColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.62f)
+        val hudContentColor = MaterialTheme.colorScheme.onSurface
+        val controlsSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLowest
 
-            // Faint semi-transparent ghost overlay of the previous growth photo
-            if (overlayEnabled && referenceBitmap != null) {
-                Image(
-                    bitmap = referenceBitmap,
-                    contentDescription = "Previous growth photo alignment overlay",
-                    contentScale = ContentScale.Crop,
-                    alpha = overlayAlpha,
-                    modifier = Modifier.fillMaxSize()
-                )
-                AlignmentGuideReticle(
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            // Top floating HUD
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        val viewfinderContent: @Composable (Modifier) -> Unit = { modifier ->
+            Box(
+                modifier = modifier
+                    .background(MaterialTheme.colorScheme.scrim)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.58f),
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            IconButton(
-                                onClick = onClose,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close camera",
-                                    tint = Color.White
-                                )
+                AndroidView(
+                    factory = {
+                        previewView.apply {
+                            setOnTouchListener { view, event ->
+                                if (event.action == MotionEvent.ACTION_UP) {
+                                    val factory = meteringPointFactory
+                                    val point = factory.createPoint(event.x, event.y)
+                                    val action = FocusMeteringAction.Builder(point)
+                                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                        .build()
+                                    boundCamera?.cameraControl?.startFocusAndMetering(action)
+                                    view.performClick()
+                                }
+                                true
                             }
-                            DogAvatar(dog = dog, size = 28.dp, selected = true)
-                            Column {
-                                Text(
-                                    text = "${dog.name} • Growth Photo",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (launchedFromReminder) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.NotificationsActive,
-                                            contentDescription = null,
-                                            tint = Color(0xFFFFD54F),
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = "Scheduled check-in",
-                                            color = Color(0xFFFFD54F),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // Faint semi-transparent ghost overlay of the previous growth photo
+                if (overlayEnabled && referenceBitmap != null) {
+                    Image(
+                        bitmap = referenceBitmap,
+                        contentDescription = "Previous growth photo alignment overlay",
+                        contentScale = ContentScale.Crop,
+                        alpha = overlayAlpha,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    AlignmentGuideReticle(
+                        guideTint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Top floating HUD
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Surface(
+                            color = hudContainerColor,
+                            contentColor = hudContentColor,
+                            shape = MaterialTheme.shapes.extraLarge
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onClose,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Close camera"
+                                    )
+                                }
+                                DogAvatar(dog = dog, size = 28.dp, selected = true)
+                                Column {
+                                    Text(
+                                        text = "${dog.name} • Growth Photo",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (launchedFromReminder) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.NotificationsActive,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = "Scheduled check-in",
+                                                color = MaterialTheme.colorScheme.tertiary,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
-                            Surface(
-                                color = if (torchEnabled) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    Color.Black.copy(alpha = 0.58f)
-                                },
-                                shape = CircleShape
-                            ) {
-                                IconButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
+                                FilledIconButton(
                                     onClick = onToggleTorch,
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = if (torchEnabled) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            hudContainerColor
+                                        },
+                                        contentColor = if (torchEnabled) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            hudContentColor
+                                        }
+                                    ),
                                     modifier = Modifier.size(40.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Highlight,
-                                        contentDescription = if (torchEnabled) "Turn torch off" else "Turn torch on",
-                                        tint = Color.White
+                                        contentDescription = if (torchEnabled) "Turn torch off" else "Turn torch on"
                                     )
                                 }
                             }
-                        }
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.58f),
-                            shape = CircleShape
-                        ) {
-                            IconButton(
+                            FilledIconButton(
                                 onClick = onCycleFlash,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = hudContainerColor,
+                                    contentColor = hudContentColor
+                                ),
                                 modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
@@ -786,292 +792,275 @@ private fun GrowthPhotoCameraXView(
                                         ImageCapture.FLASH_MODE_OFF -> Icons.Default.FlashOff
                                         else -> Icons.Default.FlashAuto
                                     },
-                                    contentDescription = "Flash mode",
-                                    tint = Color.White
+                                    contentDescription = "Flash mode"
                                 )
                             }
-                        }
-                        if (canSwitchLens) {
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.58f),
-                                shape = CircleShape
-                            ) {
-                                IconButton(
+                            if (canSwitchLens) {
+                                FilledIconButton(
                                     onClick = onToggleLens,
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = hudContainerColor,
+                                        contentColor = hudContentColor
+                                    ),
                                     modifier = Modifier.size(40.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Cameraswitch,
-                                        contentDescription = "Switch camera",
-                                        tint = Color.White
+                                        contentDescription = "Switch camera"
                                     )
                                 }
                             }
                         }
                     }
-                }
 
-                if (overlayEnabled && referenceDateLabel != null) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clickable(enabled = previousPhotos.size > 1, onClick = onCycleReferencePhoto)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Layers,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            val countSuffix = if (previousPhotos.size > 1) {
-                                " (${referencePhotoIndex + 1}/${previousPhotos.size} • tap to switch)"
-                            } else {
-                                ""
-                            }
-                            Text(
-                                text = "Aligning with $referenceDateLabel$countSuffix",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-                } else if (previousPhotos.isEmpty()) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.58f),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    ) {
-                        Text(
-                            text = "Baseline photo — future captures will overlay this frame",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-
-                val combinedError = errorMessage ?: cameraBindError
-                if (combinedError != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    ) {
-                        Text(
-                            text = combinedError,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    val controlsPanel: @Composable (Modifier) -> Unit = { modifier ->
-        Surface(
-            color = Color(0xFF121417),
-            contentColor = Color.White,
-            modifier = modifier
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (referenceBitmap != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    if (overlayEnabled && referenceDateLabel != null) {
                         Surface(
-                            color = if (overlayEnabled) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                            } else {
-                                Color.White.copy(alpha = 0.1f)
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (overlayEnabled) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.25f)
-                            ),
-                            modifier = Modifier
-                                .semantics(mergeDescendants = true) {}
-                                .clickable(onClick = onToggleOverlay)
+                            color = hudContainerColor,
+                            contentColor = hudContentColor,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                modifier = Modifier
+                                    .clickable(enabled = previousPhotos.size > 1, onClick = onCycleReferencePhoto)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (overlayEnabled) Icons.Default.Layers else Icons.Default.LayersClear,
+                                    imageVector = Icons.Default.Layers,
                                     contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
+                                val countSuffix = if (previousPhotos.size > 1) {
+                                    " (${referencePhotoIndex + 1}/${previousPhotos.size} • tap to switch)"
+                                } else {
+                                    ""
+                                }
                                 Text(
-                                    text = if (overlayEnabled) "Ghost Overlay: ON" else "Ghost Overlay: OFF",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium
+                                    text = "Aligning with $referenceDateLabel$countSuffix",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    } else if (previousPhotos.isEmpty()) {
+                        Surface(
+                            color = hudContainerColor,
+                            contentColor = hudContentColor,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text(
+                                text = "Baseline photo — future captures will overlay this frame",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    val combinedError = errorMessage ?: cameraBindError
+                    if (combinedError != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text(
+                                text = combinedError,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val controlsPanel: @Composable (Modifier) -> Unit = { modifier ->
+            Surface(
+                color = controlsSurfaceColor,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = modifier
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (referenceBitmap != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            FilterChip(
+                                selected = overlayEnabled,
+                                onClick = onToggleOverlay,
+                                label = {
+                                    Text(
+                                        text = if (overlayEnabled) "Ghost Overlay: ON" else "Ghost Overlay: OFF",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (overlayEnabled) Icons.Default.Layers else Icons.Default.LayersClear,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            )
+
+                            if (overlayEnabled) {
+                                Text(
+                                    text = "${(overlayAlpha * 100).toInt()}%",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             }
                         }
 
                         if (overlayEnabled) {
-                            Text(
-                                text = "${(overlayAlpha * 100).toInt()}%",
-                                color = Color.White.copy(alpha = 0.85f),
-                                style = MaterialTheme.typography.labelMedium
+                            Slider(
+                                value = overlayAlpha,
+                                onValueChange = onOverlayAlphaChange,
+                                valueRange = 0.10f..0.70f,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
 
-                    if (overlayEnabled) {
-                        Slider(
-                            value = overlayAlpha,
-                            onValueChange = onOverlayAlphaChange,
-                            valueRange = 0.10f..0.70f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .semantics(mergeDescendants = true) {}
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = !isCapturing, onClick = onPickFromGallery)
-                            .padding(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoLibrary,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Text(
-                            text = "Gallery",
-                            color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-
-                    // CameraX shutter button
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .border(4.dp, Color.White, CircleShape)
-                            .padding(6.dp)
-                            .clip(CircleShape)
-                            .background(if (isCapturing) Color.Gray else Color.White)
-                            .semantics(mergeDescendants = true) {}
-                            .clickable(enabled = !isCapturing && imageCapture != null) {
-                                triggerCapture()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isCapturing) {
-                            CircularProgressIndicator(
-                                color = Color.Black,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.CameraAlt,
-                                contentDescription = "Take growth photo",
-                                tint = Color(0xFF121417),
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                    }
-
-                    if (previousPhotos.size > 1) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .semantics(mergeDescendants = true) {}
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(onClick = onCycleReferencePhoto)
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(enabled = !isCapturing, onClick = onPickFromGallery)
                                 .padding(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Compare,
+                                imageVector = Icons.Default.PhotoLibrary,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(26.dp)
                             )
                             Text(
-                                text = "Ref #${referencePhotoIndex + 1}",
-                                color = Color.White.copy(alpha = 0.85f),
+                                text = "Gallery",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                    } else {
-                        Spacer(modifier = Modifier.width(56.dp))
+
+                        // CameraX shutter button
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(CircleShape)
+                                .border(4.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                .padding(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isCapturing) {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                .semantics(mergeDescendants = true) {}
+                                .clickable(enabled = !isCapturing && imageCapture != null) {
+                                    triggerCapture()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isCapturing) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.CameraAlt,
+                                    contentDescription = "Take growth photo",
+                                    tint = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        }
+
+                        if (previousPhotos.size > 1) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .semantics(mergeDescendants = true) {}
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable(onClick = onCycleReferencePhoto)
+                                    .padding(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Compare,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Text(
+                                    text = "Ref #${referencePhotoIndex + 1}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(56.dp))
+                        }
                     }
                 }
             }
         }
-    }
 
-    if (isWideScreen) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            viewfinderContent(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            )
-            Box(
-                modifier = Modifier
-                    .width(320.dp)
-                    .fillMaxHeight()
-                    .background(Color(0xFF121417)),
-                contentAlignment = Alignment.Center
-            ) {
+        if (isWideScreen) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                viewfinderContent(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                Box(
+                    modifier = Modifier
+                        .width(320.dp)
+                        .fillMaxHeight()
+                        .background(controlsSurfaceColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    controlsPanel(Modifier.fillMaxWidth())
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                viewfinderContent(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
                 controlsPanel(Modifier.fillMaxWidth())
             }
-        }
-    } else {
-        Column(modifier = Modifier.fillMaxSize()) {
-            viewfinderContent(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
-            controlsPanel(Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
-private fun AlignmentGuideReticle(modifier: Modifier = Modifier) {
+private fun AlignmentGuideReticle(
+    guideTint: Color,
+    modifier: Modifier = Modifier
+) {
     Canvas(modifier = modifier) {
         val stroke = 2.dp.toPx()
         val cornerLen = 28.dp.toPx()
@@ -1081,7 +1070,7 @@ private fun AlignmentGuideReticle(modifier: Modifier = Modifier) {
         val right = size.width - insetX
         val top = insetY
         val bottom = size.height - insetY
-        val guideColor = Color.White.copy(alpha = 0.55f)
+        val guideColor = guideTint.copy(alpha = 0.55f)
 
         // Top-left
         drawLine(guideColor, Offset(left, top), Offset(left + cornerLen, top), stroke)
@@ -1100,7 +1089,7 @@ private fun AlignmentGuideReticle(modifier: Modifier = Modifier) {
         val cx = size.width / 2f
         val cy = size.height / 2f
         val cross = 10.dp.toPx()
-        val crossColor = Color.White.copy(alpha = 0.35f)
+        val crossColor = guideTint.copy(alpha = 0.35f)
         drawLine(crossColor, Offset(cx - cross, cy), Offset(cx + cross, cy), stroke)
         drawLine(crossColor, Offset(cx, cy - cross), Offset(cx, cy + cross), stroke)
     }
@@ -1197,7 +1186,7 @@ private fun GrowthPhotoReviewScreen(
                                         .fillMaxWidth()
                                         .aspectRatio(4f / 3f)
                                         .clip(MaterialTheme.shapes.medium)
-                                        .background(Color.Black)
+                                        .background(MaterialTheme.colorScheme.scrim)
                                 ) {
                                     Image(
                                         bitmap = referenceBitmap,

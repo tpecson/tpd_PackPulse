@@ -86,7 +86,11 @@ fun CompactDogSelectorStrip(
                                 MeasurementUnitConverter.formatWeight(it, unitSystem)
                             } ?: dog.breed.ifBlank { "Profile" },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

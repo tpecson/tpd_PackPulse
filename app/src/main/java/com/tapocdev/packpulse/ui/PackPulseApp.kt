@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.content.res.Configuration
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Devices
@@ -662,8 +663,20 @@ fun PackPulseShell(
 }
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
-@Preview(name = "Today Home - Phone (Note20 5G)", device = Devices.PHONE, showBackground = true)
-@Preview(name = "Today Home - Foldable (Z Fold 5 Unfolded)", device = Devices.FOLDABLE, showBackground = true)
+@Preview(name = "Today Home - Phone Light", device = Devices.PHONE, showBackground = true)
+@Preview(
+    name = "Today Home - Phone Dark",
+    device = Devices.PHONE,
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Preview(name = "Today Home - Foldable Light", device = Devices.FOLDABLE, showBackground = true)
+@Preview(
+    name = "Today Home - Foldable Dark",
+    device = Devices.FOLDABLE,
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
 private fun PackPulseTodayPreview() {
     val windowAdaptiveInfo = currentWindowAdaptiveInfoV2()

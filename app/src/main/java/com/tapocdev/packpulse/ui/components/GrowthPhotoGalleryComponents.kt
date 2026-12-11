@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
@@ -68,7 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -689,7 +687,7 @@ private fun GrowthPhotoCompareCard(
                         .fillMaxWidth()
                         .aspectRatio(4f / 3f)
                         .clip(MaterialTheme.shapes.medium)
-                        .background(Color.Black)
+                        .background(MaterialTheme.colorScheme.scrim)
                 ) {
                     Image(
                         bitmap = leftBitmap!!,
@@ -862,15 +860,15 @@ private fun GrowthPhotoGalleryTile(
                 }
 
                 Surface(
-                    color = Color.Black.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
                 ) {
                     Text(
                         text = relativeLabel,
-                        color = Color.White,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
@@ -879,14 +877,14 @@ private fun GrowthPhotoGalleryTile(
                 if (compareBadge != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(8.dp),
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
                     ) {
                         Text(
                             text = compareBadge,
-                            color = MaterialTheme.colorScheme.onPrimary,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -986,7 +984,7 @@ private fun GrowthPhotoDetailDialog(
                             .fillMaxWidth()
                             .height(260.dp)
                             .clip(MaterialTheme.shapes.medium)
-                            .background(Color.Black)
+                            .background(MaterialTheme.colorScheme.scrim)
                     )
                 }
 
