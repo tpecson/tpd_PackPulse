@@ -36,7 +36,8 @@ class MainActivity : ComponentActivity() {
                         repository = app.repository,
                         selectedDogStore = app.selectedDogStore,
                         appSettingsStore = app.appSettingsStore,
-                        reminderScheduler = app.growthReminderScheduler
+                        reminderScheduler = app.growthReminderScheduler,
+                        medicationReminderScheduler = app.medicationReminderScheduler
                     )
                 )
                 val historyViewModel: DogHistoryViewModel = viewModel(
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
                     historyViewModel = historyViewModel,
                     prescriptionTranscriber = app.prescriptionTranscriber,
                     medicalRecordAiParser = app.medicalRecordAiParser,
+                    medicationAiSummaryService = app.medicationAiSummaryService,
                     aiApiConfigStore = app.aiApiConfigStore,
                     onOpenExactAlarmSettings = {
                         startActivity(app.growthReminderScheduler.createExactAlarmSettingsIntent())

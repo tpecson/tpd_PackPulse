@@ -15,6 +15,7 @@ import com.tapocdev.packpulse.data.local.dao.HealthTrackerDao
 import com.tapocdev.packpulse.data.local.dao.MeasurementLogDao
 import com.tapocdev.packpulse.data.local.dao.MedicalLabValueDao
 import com.tapocdev.packpulse.data.local.dao.MedicalRecordDao
+import com.tapocdev.packpulse.data.local.dao.MedicationAiSummaryDao
 import com.tapocdev.packpulse.data.local.dao.MedicationDoseLogDao
 import com.tapocdev.packpulse.data.local.dao.MedicationScheduleDao
 import com.tapocdev.packpulse.data.local.entity.BathroomLog
@@ -26,6 +27,7 @@ import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalLabValue
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
+import com.tapocdev.packpulse.data.local.entity.MedicationAiSummary
 import com.tapocdev.packpulse.data.local.entity.MedicationDoseLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +41,7 @@ import kotlinx.coroutines.launch
         MeasurementLog::class,
         MedicationSchedule::class,
         MedicationDoseLog::class,
+        MedicationAiSummary::class,
         BathroomLog::class,
         CoughLog::class,
         GrowthPhotoLog::class,
@@ -47,7 +50,7 @@ import kotlinx.coroutines.launch
         HealthTracker::class,
         CustomTrackerEntry::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = true
 )
 abstract class PackPulseDatabase : RoomDatabase() {
@@ -55,6 +58,7 @@ abstract class PackPulseDatabase : RoomDatabase() {
     abstract fun measurementLogDao(): MeasurementLogDao
     abstract fun medicationScheduleDao(): MedicationScheduleDao
     abstract fun medicationDoseLogDao(): MedicationDoseLogDao
+    abstract fun medicationAiSummaryDao(): MedicationAiSummaryDao
     abstract fun bathroomLogDao(): BathroomLogDao
     abstract fun coughLogDao(): CoughLogDao
     abstract fun growthPhotoLogDao(): GrowthPhotoLogDao
@@ -205,6 +209,38 @@ abstract class PackPulseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `medication_ai_summaries` (
+                        `medicationKey` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `shortSummary` TEXT NOT NULL,
+                        `detailedSummary` TEXT NOT NULL,
+                        `sourcesJson` TEXT NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`medicationKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderAlarmEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderRuleType TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderDaysOfWeek TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderDayOfMonth INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderOrdinalWeek INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderOrdinalDayOfWeek INTEGER NOT NULL DEFAULT 4")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderHour INTEGER NOT NULL DEFAULT 8")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN reminderMinute INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PackPulseDatabase? = null
 
@@ -228,7 +264,9 @@ abstract class PackPulseDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
                 .addCallback(
                     object : Callback() {

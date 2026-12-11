@@ -5,6 +5,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.tapocdev.packpulse.PackPulseApplication
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class GrowthReminderBootReceiver : BroadcastReceiver() {
 
@@ -14,9 +18,21 @@ class GrowthReminderBootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_MY_PACKAGE_REPLACED ||
             action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
         ) {
-            val scheduler = (context.applicationContext as? PackPulseApplication)?.growthReminderScheduler
+            val app = context.applicationContext as? PackPulseApplication
+            val growthScheduler = app?.growthReminderScheduler
                 ?: GrowthReminderScheduler(context, GrowthReminderSettingsStore(context))
-            scheduler.rescheduleAllEnabledReminders()
+            growthScheduler.rescheduleAllEnabledReminders()
+
+            val medScheduler = app?.medicationReminderScheduler
+                ?: MedicationReminderScheduler(context)
+            val pendingResult = goAsync()
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                try {
+                    medScheduler.rescheduleAllEnabledReminders()
+                } finally {
+                    pendingResult.finish()
+                }
+            }
         }
     }
 }

@@ -15,8 +15,10 @@ import com.tapocdev.packpulse.data.repository.PackPulseRepository
 import com.tapocdev.packpulse.data.settings.AppSettingsState
 import com.tapocdev.packpulse.data.settings.AppSettingsStore
 import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
+import com.tapocdev.packpulse.data.settings.QuickChooseMedicationPreset
 import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.reminders.GrowthReminderScheduler
+import com.tapocdev.packpulse.reminders.MedicationReminderScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +45,7 @@ data class DogProfileUiState(
     val medications: List<MedicationSchedule> = emptyList(),
     val symptomTrackers: List<HealthTracker> = emptyList(),
     val availableSymptomTemplates: List<SymptomTrackerTemplate> = defaultSymptomTemplates(),
+    val medicationQuickPresets: List<QuickChooseMedicationPreset> = AppSettingsState.defaultMedicationQuickPresets(),
     val measurementTypes: List<String> = AppSettingsState.defaultMeasurementTypes(),
     val unitSystem: UnitSystem = UnitSystem.METRIC,
     val customTrackers: List<HealthTracker> = emptyList(),
@@ -68,7 +71,8 @@ class DogProfileViewModel(
     private val repository: PackPulseRepository,
     private val selectedDogStore: SelectedDogStore,
     private val appSettingsStore: AppSettingsStore? = null,
-    private val reminderScheduler: GrowthReminderScheduler? = null
+    private val reminderScheduler: GrowthReminderScheduler? = null,
+    private val medicationReminderScheduler: MedicationReminderScheduler? = null
 ) : ViewModel() {
 
     private val dogsFlow: Flow<List<DogProfile>> = repository.observeDogs()
@@ -130,7 +134,7 @@ class DogProfileViewModel(
         dogsFlow,
         allDogsFlow,
         selectedDogDetailsFlow,
-        repository.observeActiveMedications(),
+        repository.observeAllMedications(),
         repository.observeAllActiveTrackers(),
         repository.observeAllSymptomTrackers(),
         settingsFlow
@@ -141,13 +145,14 @@ class DogProfileViewModel(
         val allDogs = values[1] as List<DogProfile>
         val details = values[2] as DogDetailsBundle
         @Suppress("UNCHECKED_CAST")
-        val activeMeds = values[3] as List<MedicationSchedule>
+        val allMeds = values[3] as List<MedicationSchedule>
         @Suppress("UNCHECKED_CAST")
         val activeTrackers = values[4] as List<HealthTracker>
         @Suppress("UNCHECKED_CAST")
         val allSymptomTrackers = values[5] as List<HealthTracker>
         val appSettings = values[6] as AppSettingsState
 
+        val activeMeds = allMeds.filter { it.active }
         val symptomTrackers = details.trackers.filter {
             it.trackerCategory == HealthTracker.CATEGORY_SYMPTOM
         }
@@ -162,6 +167,7 @@ class DogProfileViewModel(
             medications = details.medications,
             symptomTrackers = symptomTrackers,
             availableSymptomTemplates = buildSymptomTemplates(allSymptomTrackers, appSettings),
+            medicationQuickPresets = buildMedicationQuickPresets(allMeds, appSettings),
             measurementTypes = appSettings.measurementTypes,
             unitSystem = appSettings.unitSystem,
             customTrackers = customTrackers,
@@ -220,6 +226,37 @@ class DogProfileViewModel(
                 }
             }
         }
+        return byNormalizedName.values.toList()
+    }
+
+    private fun buildMedicationQuickPresets(
+        allMedications: List<MedicationSchedule>,
+        appSettings: AppSettingsState
+    ): List<QuickChooseMedicationPreset> {
+        val byNormalizedName = LinkedHashMap<String, QuickChooseMedicationPreset>()
+
+        appSettings.medicationQuickPresets.forEach { preset ->
+            val trimmed = preset.medicationName.trim()
+            if (trimmed.isNotEmpty()) {
+                byNormalizedName[trimmed.lowercase()] = preset.copy(medicationName = trimmed)
+            }
+        }
+
+        // Include existing medications created in the database (oldest first so newer updates win)
+        allMedications.asReversed().forEach { med ->
+            val trimmed = med.medicationName.trim()
+            if (trimmed.isNotEmpty()) {
+                byNormalizedName[trimmed.lowercase()] = QuickChooseMedicationPreset(
+                    medicationName = trimmed,
+                    dosage = med.dosage.trim(),
+                    timesPerDay = med.doseCount,
+                    intervalValue = med.normalizedIntervalValue(),
+                    intervalUnit = med.resolvedIntervalUnit().storageKey,
+                    scheduleNotes = med.scheduleNotes.trim()
+                )
+            }
+        }
+
         return byNormalizedName.values.toList()
     }
 
@@ -376,23 +413,39 @@ class DogProfileViewModel(
 
     fun saveMedication(schedule: MedicationSchedule) {
         viewModelScope.launch {
-            if (schedule.id == 0L) {
-                repository.addMedication(schedule)
+            val savedSchedule = if (schedule.id == 0L) {
+                val insertedId = repository.addMedication(schedule)
+                appSettingsStore?.addMedicationQuickPreset(
+                    QuickChooseMedicationPreset(
+                        medicationName = schedule.medicationName,
+                        dosage = schedule.dosage,
+                        timesPerDay = schedule.doseCount,
+                        intervalValue = schedule.normalizedIntervalValue(),
+                        intervalUnit = schedule.resolvedIntervalUnit().storageKey,
+                        scheduleNotes = schedule.scheduleNotes
+                    )
+                )
+                schedule.copy(id = insertedId)
             } else {
                 repository.updateMedication(schedule)
+                schedule
             }
+            medicationReminderScheduler?.scheduleOrCancelForMedication(savedSchedule)
         }
     }
 
     fun toggleMedication(schedule: MedicationSchedule) {
         viewModelScope.launch {
-            repository.updateMedication(schedule.copy(active = !schedule.active))
+            val updated = schedule.copy(active = !schedule.active)
+            repository.updateMedication(updated)
+            medicationReminderScheduler?.scheduleOrCancelForMedication(updated)
         }
     }
 
     fun deleteMedication(schedule: MedicationSchedule) {
         viewModelScope.launch {
             repository.deleteMedication(schedule)
+            medicationReminderScheduler?.cancelForMedication(schedule.id)
         }
     }
 
@@ -463,7 +516,8 @@ class DogProfileViewModel(
         private val repository: PackPulseRepository,
         private val selectedDogStore: SelectedDogStore,
         private val appSettingsStore: AppSettingsStore? = null,
-        private val reminderScheduler: GrowthReminderScheduler? = null
+        private val reminderScheduler: GrowthReminderScheduler? = null,
+        private val medicationReminderScheduler: MedicationReminderScheduler? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -472,7 +526,8 @@ class DogProfileViewModel(
                     repository = repository,
                     selectedDogStore = selectedDogStore,
                     appSettingsStore = appSettingsStore,
-                    reminderScheduler = reminderScheduler
+                    reminderScheduler = reminderScheduler,
+                    medicationReminderScheduler = medicationReminderScheduler
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

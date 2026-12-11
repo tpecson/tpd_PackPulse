@@ -1,5 +1,7 @@
 package com.tapocdev.packpulse.ui.sheets
 
+import android.Manifest
+import android.app.AlarmManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,14 +23,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExposurePlus1
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Videocam
@@ -56,8 +63,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -71,21 +81,32 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tapocdev.packpulse.data.ai.AiApiConfigStore
+import com.tapocdev.packpulse.data.ai.MedicationAiSummaryProvider
+import com.tapocdev.packpulse.data.ai.MedicationAiSummaryResult
 import com.tapocdev.packpulse.data.ai.PrescriptionTranscriber
 import com.tapocdev.packpulse.data.ai.PrescriptionTranscriptionResult
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
+import com.tapocdev.packpulse.data.local.entity.MedicationAiSummary
 import com.tapocdev.packpulse.data.local.entity.MedicationIntervalUnit
+import com.tapocdev.packpulse.data.local.entity.MedicationReminderOrdinal
+import com.tapocdev.packpulse.data.local.entity.MedicationReminderRuleType
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.settings.AppSettingsState
 import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
+import com.tapocdev.packpulse.data.settings.QuickChooseMedicationPreset
 import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.data.storage.DogMediaStorage
+import com.tapocdev.packpulse.reminders.MedicationReminderNotificationManager
 import com.tapocdev.packpulse.ui.components.AvatarPresetBadge
 import com.tapocdev.packpulse.ui.components.DogAvatar
 import com.tapocdev.packpulse.ui.components.rememberCameraMediaController
 import com.tapocdev.packpulse.ui.components.rememberLocalImageBitmap
 import com.tapocdev.packpulse.ui.viewmodel.SymptomTrackerTemplate
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -469,8 +490,11 @@ fun MeasurementEntrySheet(
 fun MedicationEditorSheet(
     dogName: String,
     initialSchedule: MedicationSchedule,
+    quickChooseMedications: List<QuickChooseMedicationPreset> = AppSettingsState.defaultMedicationQuickPresets(),
     prescriptionTranscriber: PrescriptionTranscriber? = null,
+    medicationAiSummaryService: MedicationAiSummaryProvider? = null,
     aiApiConfigStore: AiApiConfigStore? = null,
+    onOpenExactAlarmSettings: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (MedicationSchedule) -> Unit,
     onDelete: ((MedicationSchedule) -> Unit)? = null
@@ -492,6 +516,58 @@ fun MedicationEditorSheet(
         mutableStateOf(initialSchedule.resolvedIntervalUnit().storageKey)
     }
     var intervalMenuExpanded by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+
+    var reminderEnabled by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(initialSchedule.reminderEnabled)
+    }
+    var reminderAlarmEnabled by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(initialSchedule.reminderAlarmEnabled)
+    }
+    var reminderRuleKey by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(
+            initialSchedule.resolvedReminderRuleType()
+                .takeIf { it != MedicationReminderRuleType.NONE }
+                ?.storageKey
+                ?: MedicationReminderRuleType.DAILY.storageKey
+        )
+    }
+    var reminderDaysCsv by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(
+            initialSchedule.reminderDaysOfWeek.ifBlank {
+                MedicationSchedule.encodeDaysOfWeek(setOf(DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY))
+            }
+        )
+    }
+    var reminderDayOfMonth by rememberSaveable(initialSchedule.id) {
+        mutableIntStateOf(initialSchedule.reminderDayOfMonth.coerceIn(1, 31))
+    }
+    var reminderOrdinalWeek by rememberSaveable(initialSchedule.id) {
+        mutableIntStateOf(initialSchedule.reminderOrdinalWeek)
+    }
+    var reminderOrdinalDayOfWeek by rememberSaveable(initialSchedule.id) {
+        mutableIntStateOf(initialSchedule.reminderOrdinalDayOfWeek.coerceIn(1, 7))
+    }
+    var reminderHour by rememberSaveable(initialSchedule.id) {
+        mutableIntStateOf(initialSchedule.reminderHour.coerceIn(0, 23))
+    }
+    var reminderMinute by rememberSaveable(initialSchedule.id) {
+        mutableIntStateOf(initialSchedule.reminderMinute.coerceIn(0, 59))
+    }
+    var dayOfMonthMenuExpanded by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var ordinalWeekMenuExpanded by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var ordinalWeekdayMenuExpanded by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var hasNotificationPermission by remember {
+        mutableStateOf(MedicationReminderNotificationManager.hasNotificationPermission(context))
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted
+    }
+    val canScheduleExactAlarms = remember(context, reminderAlarmEnabled) {
+        context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
+    }
+
     var scheduleNotes by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.scheduleNotes) }
     var active by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.active) }
     var prescriptionPhotoPath by rememberSaveable(initialSchedule.id) {
@@ -505,11 +581,79 @@ fun MedicationEditorSheet(
     var aiStatusMessage by rememberSaveable(initialSchedule.id) { mutableStateOf<String?>(null) }
     var aiErrorMessage by rememberSaveable(initialSchedule.id) { mutableStateOf<String?>(null) }
     var showApiKeyPanel by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var hasApiKey by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(aiApiConfigStore?.hasApiKey() == true)
+    }
     var apiKeyInput by rememberSaveable(initialSchedule.id) {
         mutableStateOf(aiApiConfigStore?.getApiKey().orEmpty())
     }
     var modelNameInput by rememberSaveable(initialSchedule.id) {
         mutableStateOf(aiApiConfigStore?.getModelName() ?: AiApiConfigStore.DEFAULT_MODEL)
+    }
+
+    var aiMedicationSummary by remember(initialSchedule.id) { mutableStateOf<MedicationAiSummary?>(null) }
+    var aiSummaryFromCache by remember(initialSchedule.id) { mutableStateOf(false) }
+    var isLoadingAiSummary by remember(initialSchedule.id) { mutableStateOf(false) }
+    var aiSummaryError by remember(initialSchedule.id) { mutableStateOf<String?>(null) }
+    var showDetailedSummary by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var summaryRefreshNonce by remember(initialSchedule.id) { mutableIntStateOf(0) }
+    var handledRefreshNonce by remember(initialSchedule.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(medicationName, hasApiKey, summaryRefreshNonce, medicationAiSummaryService) {
+        val isForcedRefresh = summaryRefreshNonce != handledRefreshNonce
+        handledRefreshNonce = summaryRefreshNonce
+
+        if (!hasApiKey || medicationAiSummaryService == null) {
+            aiMedicationSummary = null
+            aiSummaryError = null
+            isLoadingAiSummary = false
+            showDetailedSummary = false
+            return@LaunchedEffect
+        }
+
+        val trimmedName = medicationName.trim()
+        if (trimmedName.length < 3) {
+            aiMedicationSummary = null
+            aiSummaryError = null
+            isLoadingAiSummary = false
+            showDetailedSummary = false
+            return@LaunchedEffect
+        }
+
+        if (!isForcedRefresh) {
+            delay(450)
+            showDetailedSummary = false
+        }
+
+        isLoadingAiSummary = true
+        aiSummaryError = null
+        when (
+            val result = medicationAiSummaryService.getOrGenerateSummary(
+                medicationName = trimmedName,
+                dosage = dosage.trim(),
+                forceRefresh = isForcedRefresh
+            )
+        ) {
+            is MedicationAiSummaryResult.Success -> {
+                aiMedicationSummary = result.summary
+                aiSummaryFromCache = result.fromCache
+                aiSummaryError = null
+            }
+
+            MedicationAiSummaryResult.MissingApiKey -> {
+                hasApiKey = false
+                aiMedicationSummary = null
+                aiSummaryError = null
+            }
+
+            is MedicationAiSummaryResult.Error -> {
+                if (!isForcedRefresh) {
+                    aiMedicationSummary = null
+                }
+                aiSummaryError = result.message
+            }
+        }
+        isLoadingAiSummary = false
     }
 
     fun transcribeSavedPhoto(savedPath: String) {
@@ -601,11 +745,19 @@ fun MedicationEditorSheet(
     val parsedIntervalValue = intervalValueText.trim().toIntOrNull()
     val intervalValueInvalid = parsedIntervalValue == null || parsedIntervalValue <= 0
     val selectedIntervalUnit = MedicationIntervalUnit.fromKey(intervalUnitKey)
+    val selectedReminderRule = MedicationReminderRuleType.fromKey(reminderRuleKey)
+        .takeIf { it != MedicationReminderRuleType.NONE }
+        ?: MedicationReminderRuleType.DAILY
+    val selectedReminderDays = MedicationSchedule.decodeDaysOfWeek(reminderDaysCsv)
+    val reminderInvalid = reminderEnabled &&
+        selectedReminderRule == MedicationReminderRuleType.WEEKLY_DAYS &&
+        selectedReminderDays.isEmpty()
     val canSave = !isTranscribing &&
         medicationName.trim().isNotEmpty() &&
         dosage.trim().isNotEmpty() &&
         !timesInvalid &&
-        !intervalValueInvalid
+        !intervalValueInvalid &&
+        !reminderInvalid
     val prescriptionPreviewBitmap by rememberLocalImageBitmap(prescriptionPhotoPath)
 
     ModalBottomSheet(
@@ -664,7 +816,7 @@ fun MedicationEditorSheet(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (aiApiConfigStore.hasApiKey()) "API Key" else "Set Key")
+                                Text(if (hasApiKey) "API Key" else "Set Key")
                             }
                         }
                     }
@@ -771,6 +923,7 @@ fun MedicationEditorSheet(
                                     onClick = {
                                         aiApiConfigStore.saveApiKey(apiKeyInput)
                                         aiApiConfigStore.saveModelName(modelNameInput)
+                                        hasApiKey = aiApiConfigStore.hasApiKey()
                                         showApiKeyPanel = false
                                         transcribeSavedPhoto(capturedPath)
                                     }
@@ -782,6 +935,7 @@ fun MedicationEditorSheet(
                                 onClick = {
                                     aiApiConfigStore.saveApiKey(apiKeyInput)
                                     aiApiConfigStore.saveModelName(modelNameInput)
+                                    hasApiKey = aiApiConfigStore.hasApiKey()
                                     showApiKeyPanel = false
                                     aiStatusMessage = "Cloud AI API settings saved."
                                     aiErrorMessage = null
@@ -807,40 +961,38 @@ fun MedicationEditorSheet(
             }
 
             if (!isEditing) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AssistChip(
-                        onClick = {
-                            medicationName = "Proin (Phenylpropanolamine)"
-                            dosage = "25 mg chewable"
-                            timesPerDayText = "2"
-                            intervalValueText = "1"
-                            intervalUnitKey = MedicationIntervalUnit.DAY.storageKey
-                            scheduleNotes = "Give with morning and evening meals."
-                        },
-                        label = { Text("Proin 25 mg (2x / day)") }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Quick Choose",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    AssistChip(
-                        onClick = {
-                            medicationName = "Simparica Trio"
-                            dosage = "1 chewable"
-                            timesPerDayText = "1"
-                            intervalValueText = "1"
-                            intervalUnitKey = MedicationIntervalUnit.MONTH.storageKey
-                            scheduleNotes = "Give once monthly with or without food."
-                        },
-                        label = { Text("Simparica Trio (Monthly)") }
-                    )
-                    AssistChip(
-                        onClick = {
-                            timesPerDayText = "2"
-                            intervalValueText = "8"
-                            intervalUnitKey = MedicationIntervalUnit.HOURS.storageKey
-                        },
-                        label = { Text("2 every 8 hrs") }
-                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickChooseMedications.forEach { preset ->
+                            AssistChip(
+                                onClick = {
+                                    medicationName = preset.medicationName
+                                    dosage = preset.dosage
+                                    timesPerDayText = preset.timesPerDay.coerceAtLeast(1).toString()
+                                    intervalValueText = preset.intervalValue.coerceAtLeast(1).toString()
+                                    intervalUnitKey = MedicationIntervalUnit.fromKey(preset.intervalUnit).storageKey
+                                    scheduleNotes = preset.scheduleNotes
+                                },
+                                label = { Text(preset.chipLabel()) }
+                            )
+                        }
+                        AssistChip(
+                            onClick = {
+                                timesPerDayText = "2"
+                                intervalValueText = "8"
+                                intervalUnitKey = MedicationIntervalUnit.HOURS.storageKey
+                            },
+                            label = { Text("2 every 8 hrs") }
+                        )
+                    }
                 }
             }
 
@@ -953,6 +1105,402 @@ fun MedicationEditorSheet(
                 }
             }
 
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (reminderAlarmEnabled && reminderEnabled) {
+                                    Icons.Default.Alarm
+                                } else {
+                                    Icons.Default.NotificationsActive
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Dosage Schedule Notification",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "e.g., Every Tuesday & Wednesday, 1st of month, or last Thursday",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = reminderEnabled,
+                            onCheckedChange = { enabled ->
+                                reminderEnabled = enabled
+                                if (enabled) {
+                                    if (reminderRuleKey == MedicationSchedule.REMINDER_RULE_NONE) {
+                                        reminderRuleKey = when (selectedIntervalUnit) {
+                                            MedicationIntervalUnit.WEEK -> MedicationReminderRuleType.WEEKLY_DAYS.storageKey
+                                            MedicationIntervalUnit.MONTH -> MedicationReminderRuleType.MONTHLY_DAY.storageKey
+                                            else -> MedicationReminderRuleType.DAILY.storageKey
+                                        }
+                                    }
+                                    if (!hasNotificationPermission) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    if (reminderEnabled) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MedicationReminderRuleType.selectableRules.forEach { rule ->
+                                FilterChip(
+                                    selected = selectedReminderRule == rule,
+                                    onClick = { reminderRuleKey = rule.storageKey },
+                                    label = { Text(rule.displayLabel) }
+                                )
+                            }
+                        }
+
+                        when (selectedReminderRule) {
+                            MedicationReminderRuleType.NONE,
+                            MedicationReminderRuleType.DAILY -> Unit
+
+                            MedicationReminderRuleType.WEEKLY_DAYS -> {
+                                val orderedDays = listOf(
+                                    DayOfWeek.SUNDAY,
+                                    DayOfWeek.MONDAY,
+                                    DayOfWeek.TUESDAY,
+                                    DayOfWeek.WEDNESDAY,
+                                    DayOfWeek.THURSDAY,
+                                    DayOfWeek.FRIDAY,
+                                    DayOfWeek.SATURDAY
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    orderedDays.forEach { day ->
+                                        val isSelected = day in selectedReminderDays
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = {
+                                                val updated = if (isSelected) {
+                                                    selectedReminderDays - day
+                                                } else {
+                                                    selectedReminderDays + day
+                                                }
+                                                reminderDaysCsv = MedicationSchedule.encodeDaysOfWeek(updated)
+                                            },
+                                            label = {
+                                                Text(day.getDisplayName(TextStyle.SHORT, Locale.US))
+                                            }
+                                        )
+                                    }
+                                }
+                                if (selectedReminderDays.isEmpty()) {
+                                    Text(
+                                        text = "Choose at least one day of the week.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+
+                            MedicationReminderRuleType.MONTHLY_DAY -> {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(1, 15, 28, 31).forEach { quickDay ->
+                                        FilterChip(
+                                            selected = reminderDayOfMonth == quickDay,
+                                            onClick = { reminderDayOfMonth = quickDay },
+                                            label = { Text(MedicationSchedule.formatOrdinalDay(quickDay)) }
+                                        )
+                                    }
+                                }
+                                ExposedDropdownMenuBox(
+                                    expanded = dayOfMonthMenuExpanded,
+                                    onExpandedChange = { dayOfMonthMenuExpanded = !dayOfMonthMenuExpanded },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedTextField(
+                                        value = "Every ${MedicationSchedule.formatOrdinalDay(reminderDayOfMonth)} of the Month",
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        singleLine = true,
+                                        label = { Text("Day of Month") },
+                                        trailingIcon = {
+                                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = dayOfMonthMenuExpanded)
+                                        },
+                                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                                        modifier = Modifier
+                                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                            .fillMaxWidth()
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = dayOfMonthMenuExpanded,
+                                        onDismissRequest = { dayOfMonthMenuExpanded = false }
+                                    ) {
+                                        (1..31).forEach { dayNum ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text("Every ${MedicationSchedule.formatOrdinalDay(dayNum)} of the Month")
+                                                },
+                                                onClick = {
+                                                    reminderDayOfMonth = dayNum
+                                                    dayOfMonthMenuExpanded = false
+                                                },
+                                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            MedicationReminderRuleType.MONTHLY_ORDINAL_WEEKDAY -> {
+                                val selectedOrdinal = MedicationReminderOrdinal.fromValue(reminderOrdinalWeek)
+                                val selectedWeekday = DayOfWeek.of(reminderOrdinalDayOfWeek.coerceIn(1, 7))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    ExposedDropdownMenuBox(
+                                        expanded = ordinalWeekMenuExpanded,
+                                        onExpandedChange = { ordinalWeekMenuExpanded = !ordinalWeekMenuExpanded },
+                                        modifier = Modifier.weight(0.95f)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = selectedOrdinal.displayLabel.replaceFirstChar { it.uppercase() },
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            singleLine = true,
+                                            label = { Text("Week") },
+                                            trailingIcon = {
+                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = ordinalWeekMenuExpanded)
+                                            },
+                                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                                            modifier = Modifier
+                                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                                .fillMaxWidth()
+                                        )
+                                        ExposedDropdownMenu(
+                                            expanded = ordinalWeekMenuExpanded,
+                                            onDismissRequest = { ordinalWeekMenuExpanded = false }
+                                        ) {
+                                            MedicationReminderOrdinal.entries.forEach { ordinal ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(ordinal.displayLabel.replaceFirstChar { it.uppercase() })
+                                                    },
+                                                    onClick = {
+                                                        reminderOrdinalWeek = ordinal.value
+                                                        ordinalWeekMenuExpanded = false
+                                                    },
+                                                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    ExposedDropdownMenuBox(
+                                        expanded = ordinalWeekdayMenuExpanded,
+                                        onExpandedChange = { ordinalWeekdayMenuExpanded = !ordinalWeekdayMenuExpanded },
+                                        modifier = Modifier.weight(1.35f)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = selectedWeekday.getDisplayName(TextStyle.FULL, Locale.US),
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            singleLine = true,
+                                            label = { Text("Day") },
+                                            trailingIcon = {
+                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = ordinalWeekdayMenuExpanded)
+                                            },
+                                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                                            modifier = Modifier
+                                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                                .fillMaxWidth()
+                                        )
+                                        ExposedDropdownMenu(
+                                            expanded = ordinalWeekdayMenuExpanded,
+                                            onDismissRequest = { ordinalWeekdayMenuExpanded = false }
+                                        ) {
+                                            DayOfWeek.entries.forEach { day ->
+                                                DropdownMenuItem(
+                                                    text = { Text(day.getDisplayName(TextStyle.FULL, Locale.US)) },
+                                                    onClick = {
+                                                        reminderOrdinalDayOfWeek = day.value
+                                                        ordinalWeekdayMenuExpanded = false
+                                                    },
+                                                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Time presets + steppers
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Reminder Time: ${MedicationSchedule.formatTime12Hour(reminderHour, reminderMinute)}",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    8 to 0,
+                                    12 to 0,
+                                    18 to 0,
+                                    20 to 0
+                                ).forEach { (presetHour, presetMinute) ->
+                                    FilterChip(
+                                        selected = reminderHour == presetHour && reminderMinute == presetMinute,
+                                        onClick = {
+                                            reminderHour = presetHour
+                                            reminderMinute = presetMinute
+                                        },
+                                        label = {
+                                            Text(MedicationSchedule.formatTime12Hour(presetHour, presetMinute))
+                                        }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { reminderHour = (reminderHour + 23) % 24 },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("-1 hr") }
+                                OutlinedButton(
+                                    onClick = { reminderHour = (reminderHour + 1) % 24 },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("+1 hr") }
+                                OutlinedButton(
+                                    onClick = { reminderMinute = (reminderMinute + 15) % 60 },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("+15m") }
+                            }
+                        }
+
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = MedicationSchedule.formatReminderSummary(
+                                    ruleType = selectedReminderRule,
+                                    daysOfWeek = selectedReminderDays,
+                                    dayOfMonth = reminderDayOfMonth,
+                                    ordinalWeek = reminderOrdinalWeek,
+                                    ordinalDayOfWeek = DayOfWeek.of(reminderOrdinalDayOfWeek.coerceIn(1, 7)),
+                                    hour = reminderHour,
+                                    minute = reminderMinute,
+                                    alarmEnabled = reminderAlarmEnabled
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = reminderAlarmEnabled,
+                                onCheckedChange = { reminderAlarmEnabled = it }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Enable Alarm",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = if (reminderAlarmEnabled) {
+                                        "Rings as a high-priority dosage alarm alert."
+                                    } else {
+                                        "Sends a standard dosage notification."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (reminderAlarmEnabled && !canScheduleExactAlarms) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Exact alarm permission recommended for on-time alarms.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onOpenExactAlarmSettings) {
+                                    Text("Allow")
+                                }
+                            }
+                        }
+
+                        if (!hasNotificationPermission) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Notifications permission is needed to show dosage alerts.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                ) {
+                                    Text("Enable")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = scheduleNotes,
                 onValueChange = { scheduleNotes = it },
@@ -1021,12 +1569,189 @@ fun MedicationEditorSheet(
                                     scheduleNotes = scheduleNotes.trim(),
                                     active = active,
                                     prescriptionPhotoPath = prescriptionPhotoPath,
-                                    prescriptionTranscript = prescriptionTranscript.trim()
+                                    prescriptionTranscript = prescriptionTranscript.trim(),
+                                    reminderEnabled = reminderEnabled,
+                                    reminderAlarmEnabled = reminderEnabled && reminderAlarmEnabled,
+                                    reminderRuleType = if (reminderEnabled) {
+                                        selectedReminderRule.storageKey
+                                    } else {
+                                        MedicationSchedule.REMINDER_RULE_NONE
+                                    },
+                                    reminderDaysOfWeek = if (
+                                        reminderEnabled && selectedReminderRule == MedicationReminderRuleType.WEEKLY_DAYS
+                                    ) {
+                                        MedicationSchedule.encodeDaysOfWeek(selectedReminderDays)
+                                    } else {
+                                        ""
+                                    },
+                                    reminderDayOfMonth = reminderDayOfMonth.coerceIn(1, 31),
+                                    reminderOrdinalWeek = reminderOrdinalWeek,
+                                    reminderOrdinalDayOfWeek = reminderOrdinalDayOfWeek.coerceIn(1, 7),
+                                    reminderHour = reminderHour.coerceIn(0, 23),
+                                    reminderMinute = reminderMinute.coerceIn(0, 59)
                                 )
                             )
                         }
                     ) {
                         Text("Save")
+                    }
+                }
+            }
+
+            if (hasApiKey && medicationAiSummaryService != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "AI Summary",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            TextButton(
+                                enabled = !isLoadingAiSummary && medicationName.trim().length >= 3,
+                                onClick = { summaryRefreshNonce += 1 }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Refresh Summary")
+                            }
+                        }
+
+                        when {
+                            medicationName.trim().length < 3 -> {
+                                Text(
+                                    text = "Enter a medication name (such as Proin or Simparica Trio) to load an AI Summary.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            isLoadingAiSummary && aiMedicationSummary == null -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Text(
+                                        text = "Checking saved summaries and searching the web...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            aiMedicationSummary != null -> {
+                                val summary = aiMedicationSummary!!
+                                if (isLoadingAiSummary) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Text(
+                                            text = "Refreshing summary via web search...",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = if (aiSummaryFromCache) {
+                                            "Loaded from saved database • ${summary.shortSummaryWordCount()} words"
+                                        } else {
+                                            "Updated from web search & saved • ${summary.shortSummaryWordCount()} words"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Text(
+                                    text = summary.shortSummary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+
+                                OutlinedButton(
+                                    onClick = { showDetailedSummary = !showDetailedSummary },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = if (showDetailedSummary) {
+                                            Icons.Default.ExpandLess
+                                        } else {
+                                            Icons.Default.ExpandMore
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        if (showDetailedSummary) {
+                                            "Hide Detailed Summary"
+                                        } else {
+                                            "Show Detailed Summary"
+                                        }
+                                    )
+                                }
+
+                                if (showDetailedSummary) {
+                                    HorizontalDivider()
+                                    Text(
+                                        text = summary.detailedSummary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    val sources = summary.sources()
+                                    if (sources.isNotEmpty()) {
+                                        Text(
+                                            text = "Sources: ${sources.joinToString(" • ")}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (aiSummaryError != null) {
+                            Text(
+                                text = aiSummaryError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
             }

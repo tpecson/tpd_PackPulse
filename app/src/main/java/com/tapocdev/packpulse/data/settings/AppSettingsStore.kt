@@ -3,6 +3,8 @@ package com.tapocdev.packpulse.data.settings
 import android.content.Context
 import androidx.core.content.edit
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
+import com.tapocdev.packpulse.data.local.entity.MedicationIntervalUnit
+import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,11 +29,41 @@ data class GlobalSymptomTrackerDefinition(
 )
 
 @Serializable
+data class QuickChooseMedicationPreset(
+    val medicationName: String,
+    val dosage: String,
+    val timesPerDay: Int = 1,
+    val intervalValue: Int = 1,
+    val intervalUnit: String = MedicationSchedule.INTERVAL_DAY,
+    val scheduleNotes: String = ""
+) {
+    fun chipLabel(): String {
+        val scheduleText = MedicationSchedule.formatScheduleSummary(
+            doseCount = timesPerDay.coerceAtLeast(1),
+            intervalValue = intervalValue.coerceAtLeast(1),
+            intervalUnit = MedicationIntervalUnit.fromKey(intervalUnit)
+        )
+        val cleanName = medicationName.trim()
+        val shortName = cleanName.substringBefore("(").trim().ifBlank { cleanName }
+        val cleanDosage = dosage.trim()
+        val dosageHint = cleanDosage.takeIf {
+            it.isNotEmpty() && it.length <= 12 && !shortName.contains(it, ignoreCase = true)
+        }
+        return if (dosageHint != null) {
+            "$shortName $dosageHint ($scheduleText)"
+        } else {
+            "$shortName ($scheduleText)"
+        }
+    }
+}
+
+@Serializable
 data class AppSettingsState(
     val unitSystem: UnitSystem = UnitSystem.METRIC,
     val globalSymptomTrackers: List<GlobalSymptomTrackerDefinition> = defaultGlobalSymptomTrackers(),
     val removedGlobalTrackerNames: Set<String> = emptySet(),
-    val measurementTypes: List<String> = defaultMeasurementTypes()
+    val measurementTypes: List<String> = defaultMeasurementTypes(),
+    val medicationQuickPresets: List<QuickChooseMedicationPreset> = defaultMedicationQuickPresets()
 ) {
     companion object {
         fun defaultGlobalSymptomTrackers(): List<GlobalSymptomTrackerDefinition> = listOf(
@@ -61,6 +93,25 @@ data class AppSettingsState(
             "Waist circumference",
             "Facial growth diameter",
             "Resting respiratory rate"
+        )
+
+        fun defaultMedicationQuickPresets(): List<QuickChooseMedicationPreset> = listOf(
+            QuickChooseMedicationPreset(
+                medicationName = "Proin (Phenylpropanolamine)",
+                dosage = "25 mg chewable",
+                timesPerDay = 2,
+                intervalValue = 1,
+                intervalUnit = MedicationSchedule.INTERVAL_DAY,
+                scheduleNotes = "Give with morning and evening meals."
+            ),
+            QuickChooseMedicationPreset(
+                medicationName = "Simparica Trio",
+                dosage = "1 chewable",
+                timesPerDay = 1,
+                intervalValue = 1,
+                intervalUnit = MedicationSchedule.INTERVAL_MONTH,
+                scheduleNotes = "Give once monthly with or without food."
+            )
         )
     }
 }
@@ -252,6 +303,34 @@ class AppSettingsStore(context: Context) {
                     it.equals(trimmed, ignoreCase = true)
                 }
             )
+        }
+        return true
+    }
+
+    @Synchronized
+    fun addMedicationQuickPreset(preset: QuickChooseMedicationPreset): Boolean {
+        val trimmedName = preset.medicationName.trim()
+        if (trimmedName.isEmpty()) return false
+        val normalized = preset.copy(
+            medicationName = trimmedName,
+            dosage = preset.dosage.trim(),
+            timesPerDay = preset.timesPerDay.coerceAtLeast(1),
+            intervalValue = preset.intervalValue.coerceAtLeast(1),
+            intervalUnit = MedicationIntervalUnit.fromKey(preset.intervalUnit).storageKey,
+            scheduleNotes = preset.scheduleNotes.trim()
+        )
+        updateState { state ->
+            val existingIndex = state.medicationQuickPresets.indexOfFirst {
+                it.medicationName.trim().equals(trimmedName, ignoreCase = true)
+            }
+            val updatedList = if (existingIndex >= 0) {
+                state.medicationQuickPresets.toMutableList().apply {
+                    this[existingIndex] = normalized
+                }
+            } else {
+                state.medicationQuickPresets + normalized
+            }
+            state.copy(medicationQuickPresets = updatedList)
         }
         return true
     }

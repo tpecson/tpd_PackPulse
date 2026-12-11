@@ -967,6 +967,13 @@ private fun MedicationsCard(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
+                            med.formattedReminderSummary()?.let { reminderLabel ->
+                                Text(
+                                    text = reminderLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
                             if (med.scheduleNotes.isNotBlank()) {
                                 Text(
                                     text = med.scheduleNotes,

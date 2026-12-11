@@ -72,6 +72,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".reminders.MedicationReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".reminders.GrowthReminderBootReceiver"
             android:exported="true">
             <intent-filter>

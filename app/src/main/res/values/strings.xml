@@ -8,4 +8,8 @@
     <string name="growth_camera_title">Facial Growth Photo Capture</string>
     <string name="growth_reminder_channel_name">Facial Growth Photo Reminders</string>
     <string name="growth_reminder_channel_description">Scheduled recurring reminders to capture aligned comparison photos of facial growths.</string>
+    <string name="medication_reminder_channel_name">Medication Dosage Notifications</string>
+    <string name="medication_reminder_channel_description">Scheduled dosage notifications for your dogs\' prescriptions and preventatives.</string>
+    <string name="medication_alarm_channel_name">Medication Dosage Alarms</string>
+    <string name="medication_alarm_channel_description">High-priority alarm alerts for scheduled dog medication dosages.</string>
 </resources>

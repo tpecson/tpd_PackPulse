@@ -12,6 +12,7 @@ import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalLabValue
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
+import com.tapocdev.packpulse.data.local.entity.MedicationAiSummary
 import com.tapocdev.packpulse.data.local.entity.MedicationDoseLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementCategory
@@ -31,6 +32,7 @@ class PackPulseRepository(
     private val measurementLogDao = database.measurementLogDao()
     private val medicationScheduleDao = database.medicationScheduleDao()
     private val medicationDoseLogDao = database.medicationDoseLogDao()
+    private val medicationAiSummaryDao = database.medicationAiSummaryDao()
     private val bathroomLogDao = database.bathroomLogDao()
     private val coughLogDao = database.coughLogDao()
     private val growthPhotoLogDao = database.growthPhotoLogDao()
@@ -285,8 +287,17 @@ class PackPulseRepository(
     fun observeMedications(dogId: Long): Flow<List<MedicationSchedule>> =
         medicationScheduleDao.observeForDog(dogId)
 
+    fun observeAllMedications(): Flow<List<MedicationSchedule>> =
+        medicationScheduleDao.observeAll()
+
     fun observeActiveMedications(): Flow<List<MedicationSchedule>> =
         medicationScheduleDao.observeActive()
+
+    suspend fun getMedicationById(id: Long): MedicationSchedule? =
+        medicationScheduleDao.getById(id)
+
+    suspend fun getReminderEnabledMedications(): List<MedicationSchedule> =
+        medicationScheduleDao.getReminderEnabledSchedules()
 
     suspend fun addMedication(schedule: MedicationSchedule): Long =
         medicationScheduleDao.insert(schedule).also { onDataChanged() }
@@ -332,6 +343,26 @@ class PackPulseRepository(
         medicationDoseLogDao.delete(latest)
         onDataChanged()
         return true
+    }
+
+    // Medication AI Summaries (DB cache)
+    suspend fun getMedicationAiSummary(medicationName: String): MedicationAiSummary? {
+        val key = MedicationAiSummary.normalizeKey(medicationName)
+        if (key.isEmpty()) return null
+        return medicationAiSummaryDao.getByKey(key)
+    }
+
+    fun observeMedicationAiSummary(medicationName: String): Flow<MedicationAiSummary?> {
+        val key = MedicationAiSummary.normalizeKey(medicationName)
+        return medicationAiSummaryDao.observeByKey(key)
+    }
+
+    suspend fun saveMedicationAiSummary(summary: MedicationAiSummary) {
+        medicationAiSummaryDao.upsert(summary)
+    }
+
+    suspend fun ensureDefaultMedicationSummaries() {
+        PackPulseSeedData.seedDefaultMedicationSummaries(database)
     }
 
     // Health Trackers (Symptoms & Custom Future Trackers)

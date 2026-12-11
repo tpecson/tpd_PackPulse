@@ -23,6 +23,7 @@ import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tapocdev.packpulse.data.ai.AiApiConfigStore
+import com.tapocdev.packpulse.data.ai.MedicationAiSummaryProvider
 import com.tapocdev.packpulse.data.ai.PrescriptionTranscriber
 import com.tapocdev.packpulse.data.local.PackPulseSeedData
 import com.tapocdev.packpulse.data.local.entity.BathroomLog
@@ -103,6 +104,7 @@ fun PackPulseApp(
     historyViewModel: DogHistoryViewModel,
     prescriptionTranscriber: PrescriptionTranscriber? = null,
     medicalRecordAiParser: MedicalRecordAiParser? = null,
+    medicationAiSummaryService: MedicationAiSummaryProvider? = null,
     aiApiConfigStore: AiApiConfigStore? = null,
     onOpenExactAlarmSettings: () -> Unit = {}
 ) {
@@ -425,8 +427,11 @@ fun PackPulseApp(
                 MedicationEditorSheet(
                     dogName = targetDog.name,
                     initialSchedule = existing,
+                    quickChooseMedications = profileState.medicationQuickPresets,
                     prescriptionTranscriber = prescriptionTranscriber,
+                    medicationAiSummaryService = medicationAiSummaryService,
                     aiApiConfigStore = aiApiConfigStore,
+                    onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onDismiss = ::dismissSheet,
                     onSave = { saved ->
                         profileViewModel.saveMedication(saved)
