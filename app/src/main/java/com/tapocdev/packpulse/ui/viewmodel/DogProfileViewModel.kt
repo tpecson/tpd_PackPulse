@@ -3,14 +3,18 @@ package com.tapocdev.packpulse.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.tapocdev.packpulse.data.local.entity.ClothingAndBootMeasurements
 import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
+import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementCategory
+import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementMetric
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
 import com.tapocdev.packpulse.data.settings.AppSettingsState
 import com.tapocdev.packpulse.data.settings.AppSettingsStore
+import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
 import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.reminders.GrowthReminderScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -234,6 +238,12 @@ class DogProfileViewModel(
         }
     }
 
+    fun saveClothingAndBootSizes(dog: DogProfile, sizes: ClothingAndBootMeasurements) {
+        viewModelScope.launch {
+            repository.updateDog(dog.withClothingAndBootMeasurements(sizes))
+        }
+    }
+
     fun setDogArchived(dog: DogProfile, archived: Boolean) {
         viewModelScope.launch {
             repository.setDogArchived(dog.id, archived)
@@ -333,15 +343,25 @@ class DogProfileViewModel(
         updateBaseline: Boolean
     ) {
         viewModelScope.launch {
+            val trimmedLabel = measurementLabel.trim()
+            val trimmedValue = measurementValue.trim()
+            val matchedFitMetric = TrackedMeasurementMetric.fromLabel(trimmedLabel)
+                ?.takeIf { it.category != TrackedMeasurementCategory.CORE_VITALS }
+            val activeUnit = appSettingsStore?.current?.unitSystem ?: UnitSystem.METRIC
+            val canonicalCm = matchedFitMetric?.let {
+                MeasurementUnitConverter.parseLengthCmFromText(trimmedValue, fallbackUnitSystem = activeUnit)
+            }
             repository.addMeasurement(
                 log = MeasurementLog(
                     dogId = dogId,
                     timestampEpochMs = System.currentTimeMillis(),
                     weightKg = weightKg,
                     heightCm = heightCm,
-                    measurementLabel = measurementLabel.trim(),
-                    measurementValue = measurementValue.trim(),
-                    notes = notes.trim()
+                    measurementLabel = trimmedLabel,
+                    measurementValue = trimmedValue,
+                    notes = notes.trim(),
+                    measurementKey = matchedFitMetric?.key,
+                    canonicalLengthCm = canonicalCm
                 ),
                 updateDogBaseline = updateBaseline
             )

@@ -34,22 +34,27 @@ import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
+import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementCategory
+import com.tapocdev.packpulse.data.medical.MedicalRecordAiParser
 import com.tapocdev.packpulse.ui.components.DogProfileEditorDialog
 import com.tapocdev.packpulse.ui.screens.DogHistoryScreen
 import com.tapocdev.packpulse.ui.screens.DogProfileScreen
 import com.tapocdev.packpulse.ui.screens.TodayScreen
 import com.tapocdev.packpulse.ui.sheets.BathroomLogSheet
+import com.tapocdev.packpulse.ui.sheets.ClothingAndBootSizesSheet
 import com.tapocdev.packpulse.ui.sheets.CoughLogSheet
 import com.tapocdev.packpulse.ui.sheets.CustomTrackerLogSheet
 import com.tapocdev.packpulse.ui.sheets.CustomTrackerSheet
 import com.tapocdev.packpulse.ui.sheets.GrowthPhotoEntrySheet
 import com.tapocdev.packpulse.ui.sheets.MeasurementEntrySheet
+import com.tapocdev.packpulse.ui.sheets.MeasurementTrendsSheet
 import com.tapocdev.packpulse.ui.sheets.MedicalRecordEditorSheet
 import com.tapocdev.packpulse.ui.sheets.MedicationEditorSheet
 import com.tapocdev.packpulse.ui.sheets.ProfilePictureSheet
 import com.tapocdev.packpulse.ui.sheets.QuickSymptomEntrySheet
 import com.tapocdev.packpulse.ui.sheets.SettingsSheet
 import com.tapocdev.packpulse.ui.sheets.SymptomTrackerSheet
+import com.tapocdev.packpulse.ui.sheets.VetSummaryExportSheet
 import com.tapocdev.packpulse.ui.theme.PackPulseTheme
 import com.tapocdev.packpulse.ui.viewmodel.DailyMedicationStatus
 import com.tapocdev.packpulse.ui.viewmodel.DogHistoryUiState
@@ -84,7 +89,10 @@ private enum class ActiveSheetType {
     LOG_BATHROOM,
     LOG_COUGH,
     ADD_GROWTH_PHOTO,
-    MEDICAL_RECORD
+    MEDICAL_RECORD,
+    VET_SUMMARY_EXPORT,
+    CLOTHING_AND_BOOT_SIZES,
+    MEASUREMENT_TRENDS
 }
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
@@ -94,6 +102,7 @@ fun PackPulseApp(
     profileViewModel: DogProfileViewModel,
     historyViewModel: DogHistoryViewModel,
     prescriptionTranscriber: PrescriptionTranscriber? = null,
+    medicalRecordAiParser: MedicalRecordAiParser? = null,
     aiApiConfigStore: AiApiConfigStore? = null,
     onOpenExactAlarmSettings: () -> Unit = {}
 ) {
@@ -112,12 +121,16 @@ fun PackPulseApp(
     var sheetTargetDogId by rememberSaveable { mutableStateOf<Long?>(null) }
     var sheetTargetEntityId by rememberSaveable { mutableStateOf<Long?>(null) }
     var sheetMeasurementLabel by rememberSaveable { mutableStateOf("") }
+    var sheetGraphCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoLaunchMedicalPicker by rememberSaveable { mutableStateOf(false) }
 
     fun dismissSheet() {
         activeSheet = ActiveSheetType.NONE
         sheetTargetDogId = null
         sheetTargetEntityId = null
         sheetMeasurementLabel = ""
+        sheetGraphCategoryName = null
+        autoLaunchMedicalPicker = false
     }
 
     fun launchGrowthPhotoCamera(dog: DogProfile) {
@@ -254,11 +267,37 @@ fun PackPulseApp(
         onAddMedicalRecordClick = { dog ->
             sheetTargetDogId = dog.id
             sheetTargetEntityId = null
+            autoLaunchMedicalPicker = false
             activeSheet = ActiveSheetType.MEDICAL_RECORD
+        },
+        onImportBanfieldDocumentClick = { dog ->
+            sheetTargetDogId = dog.id
+            sheetTargetEntityId = null
+            autoLaunchMedicalPicker = true
+            activeSheet = ActiveSheetType.MEDICAL_RECORD
+        },
+        onShareVetSummaryClick = { dog ->
+            sheetTargetDogId = dog.id
+            sheetTargetEntityId = null
+            activeSheet = ActiveSheetType.VET_SUMMARY_EXPORT
+        },
+        onOpenClothingAndBootSizesClick = { dog ->
+            profileViewModel.selectDog(dog.id)
+            sheetTargetDogId = dog.id
+            sheetTargetEntityId = null
+            activeSheet = ActiveSheetType.CLOTHING_AND_BOOT_SIZES
+        },
+        onOpenMeasurementGraphsClick = { dog, category ->
+            profileViewModel.selectDog(dog.id)
+            sheetTargetDogId = dog.id
+            sheetTargetEntityId = null
+            sheetGraphCategoryName = category?.name
+            activeSheet = ActiveSheetType.MEASUREMENT_TRENDS
         },
         onEditMedicalRecordClick = { record ->
             sheetTargetDogId = record.dogId
             sheetTargetEntityId = record.id
+            autoLaunchMedicalPicker = false
             activeSheet = ActiveSheetType.MEDICAL_RECORD
         },
         onDeleteMedicalRecord = historyViewModel::deleteMedicalRecord,
@@ -514,14 +553,77 @@ fun PackPulseApp(
                     visitDateEpochMs = System.currentTimeMillis(),
                     title = ""
                 )
+                val existingLabs = if (existing.id != 0L) {
+                    historyState.labValuesByRecordId[existing.id].orEmpty()
+                } else {
+                    emptyList()
+                }
                 MedicalRecordEditorSheet(
                     dogName = targetDog.name,
                     initialRecord = existing,
+                    initialLabValues = existingLabs,
+                    autoLaunchDocumentPicker = autoLaunchMedicalPicker,
+                    medicalRecordAiParser = medicalRecordAiParser,
+                    aiApiConfigStore = aiApiConfigStore,
                     onDismiss = ::dismissSheet,
-                    onSave = { record ->
-                        historyViewModel.saveMedicalRecord(record)
+                    onSave = { record, labValues ->
+                        historyViewModel.saveMedicalRecordWithLabValues(record, labValues)
                         dismissSheet()
                     }
+                )
+            }
+
+            ActiveSheetType.VET_SUMMARY_EXPORT -> {
+                VetSummaryExportSheet(
+                    dog = targetDog,
+                    unitSystem = profileState.unitSystem,
+                    loadSnapshot = historyViewModel::loadDogSummarySnapshot,
+                    onDismiss = ::dismissSheet
+                )
+            }
+
+            ActiveSheetType.CLOTHING_AND_BOOT_SIZES -> {
+                ClothingAndBootSizesSheet(
+                    dog = targetDog,
+                    unitSystem = profileState.unitSystem,
+                    onSelectUnitSystem = profileViewModel::setUnitSystem,
+                    onOpenGraphClick = {
+                        val hasClothing = targetDog.backLengthCm != null ||
+                            targetDog.chestGirthCm != null ||
+                            targetDog.neckCircumferenceCm != null ||
+                            targetDog.bellyWaistGirthCm != null ||
+                            targetDog.frontLegLengthCm != null
+                        val hasPaw = targetDog.frontPawWidthCm != null ||
+                            targetDog.frontPawLengthCm != null ||
+                            targetDog.rearPawWidthCm != null ||
+                            targetDog.rearPawLengthCm != null ||
+                            targetDog.ankleCircumferenceCm != null
+                        sheetGraphCategoryName = if (!hasClothing && hasPaw) {
+                            TrackedMeasurementCategory.PAW_AND_BOOT.name
+                        } else {
+                            TrackedMeasurementCategory.CLOTHING_FIT.name
+                        }
+                        activeSheet = ActiveSheetType.MEASUREMENT_TRENDS
+                    },
+                    onDismiss = ::dismissSheet,
+                    onSave = { sizes ->
+                        profileViewModel.saveClothingAndBootSizes(targetDog, sizes)
+                        dismissSheet()
+                    }
+                )
+            }
+
+            ActiveSheetType.MEASUREMENT_TRENDS -> {
+                val initialCategory = sheetGraphCategoryName?.let { name ->
+                    TrackedMeasurementCategory.entries.find { it.name == name }
+                }
+                MeasurementTrendsSheet(
+                    dog = targetDog,
+                    measurements = profileState.measurements.filter { it.dogId == targetDog.id },
+                    unitSystem = profileState.unitSystem,
+                    initialCategory = initialCategory,
+                    onSelectUnitSystem = profileViewModel::setUnitSystem,
+                    onDismiss = ::dismissSheet
                 )
             }
         }
@@ -570,6 +672,10 @@ fun PackPulseShell(
     onDisableGrowthReminder: (dogId: Long) -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: (DogProfile) -> Unit,
+    onImportBanfieldDocumentClick: (DogProfile) -> Unit = onAddMedicalRecordClick,
+    onShareVetSummaryClick: (DogProfile) -> Unit = {},
+    onOpenClothingAndBootSizesClick: (DogProfile) -> Unit = {},
+    onOpenMeasurementGraphsClick: (DogProfile, TrackedMeasurementCategory?) -> Unit = { _, _ -> },
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
     onDeleteCustomTrackerEntry: (CustomTrackerEntry) -> Unit
@@ -608,7 +714,8 @@ fun PackPulseShell(
                 onDeleteGrowthPhoto = onDeleteGrowthPhoto,
                 onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry,
                 onOpenFullHistory = { onSelectDestination(PackPulseDestination.HISTORY) },
-                onOpenSettingsClick = onOpenSettingsClick
+                onOpenSettingsClick = onOpenSettingsClick,
+                onShareVetSummaryClick = onShareVetSummaryClick
             )
 
             PackPulseDestination.HISTORY -> DogHistoryScreen(
@@ -628,6 +735,8 @@ fun PackPulseShell(
                 onDisableGrowthReminder = onDisableGrowthReminder,
                 onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                 onAddMedicalRecordClick = onAddMedicalRecordClick,
+                onImportBanfieldDocumentClick = onImportBanfieldDocumentClick,
+                onShareVetSummaryClick = onShareVetSummaryClick,
                 onEditMedicalRecordClick = onEditMedicalRecordClick,
                 onDeleteMedicalRecord = onDeleteMedicalRecord,
                 onLogCustomTrackerClick = onLogCustomTrackerClick,
@@ -656,7 +765,10 @@ fun PackPulseShell(
                 onToggleTracker = onToggleTracker,
                 onAddCustomTrackerClick = onAddCustomTrackerClick,
                 onEditCustomTrackerClick = onEditCustomTrackerClick,
-                onLogCustomTrackerClick = onLogCustomTrackerClick
+                onLogCustomTrackerClick = onLogCustomTrackerClick,
+                onShareVetSummaryClick = onShareVetSummaryClick,
+                onOpenClothingAndBootSizesClick = onOpenClothingAndBootSizesClick,
+                onOpenMeasurementGraphsClick = onOpenMeasurementGraphsClick
             )
         }
     }

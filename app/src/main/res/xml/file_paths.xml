@@ -12,6 +12,12 @@
     <files-path
         name="prescriptions"
         path="prescriptions/" />
+    <files-path
+        name="medical_records"
+        path="medical_records/" />
+    <files-path
+        name="vet_exports"
+        path="vet_exports/" />
     <cache-path
         name="camera_captures"
         path="camera_captures/" />

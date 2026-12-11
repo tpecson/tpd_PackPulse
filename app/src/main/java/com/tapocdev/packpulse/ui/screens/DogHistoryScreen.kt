@@ -26,9 +26,11 @@ import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
@@ -37,6 +39,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,8 +73,10 @@ import com.tapocdev.packpulse.ui.components.CompactDogSelectorStrip
 import com.tapocdev.packpulse.ui.components.DogAvatar
 import com.tapocdev.packpulse.ui.components.GrowthPhotoComparisonGallery
 import com.tapocdev.packpulse.ui.components.GrowthReminderScheduleCard
+import com.tapocdev.packpulse.ui.components.LabValueTrendGraphCard
 import com.tapocdev.packpulse.ui.components.SymptomTimelineNodeRow
 import com.tapocdev.packpulse.ui.components.TimelineDateSectionHeader
+import com.tapocdev.packpulse.ui.components.XrayTimelineComparisonCard
 import com.tapocdev.packpulse.ui.components.formatTimelineDayLabel
 import com.tapocdev.packpulse.ui.viewmodel.DogHistoryUiState
 import com.tapocdev.packpulse.ui.viewmodel.HistoryCategory
@@ -95,6 +100,8 @@ fun DogHistoryScreen(
     onDisableGrowthReminder: (dogId: Long) -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: (DogProfile) -> Unit,
+    onImportBanfieldDocumentClick: (DogProfile) -> Unit = onAddMedicalRecordClick,
+    onShareVetSummaryClick: (DogProfile) -> Unit = {},
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
     onLogCustomTrackerClick: (HealthTracker) -> Unit,
@@ -125,6 +132,14 @@ fun DogHistoryScreen(
                     }
                 },
                 actions = {
+                    uiState.selectedDog?.let { dog ->
+                        IconButton(onClick = { onShareVetSummaryClick(dog) }) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share / Export Vet Summary"
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenSettingsClick) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -202,6 +217,8 @@ fun DogHistoryScreen(
                     onDisableGrowthReminder = { onDisableGrowthReminder(selectedDog.id) },
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onAddMedicalRecordClick = { onAddMedicalRecordClick(selectedDog) },
+                    onImportBanfieldDocumentClick = { onImportBanfieldDocumentClick(selectedDog) },
+                    onShareVetSummaryClick = { onShareVetSummaryClick(selectedDog) },
                     onEditMedicalRecordClick = onEditMedicalRecordClick,
                     onDeleteMedicalRecord = onDeleteMedicalRecord,
                     onLogCustomTrackerClick = onLogCustomTrackerClick,
@@ -247,6 +264,8 @@ fun DogHistoryScreen(
                     onDisableGrowthReminder = { onDisableGrowthReminder(selectedDog.id) },
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onAddMedicalRecordClick = { onAddMedicalRecordClick(selectedDog) },
+                    onImportBanfieldDocumentClick = { onImportBanfieldDocumentClick(selectedDog) },
+                    onShareVetSummaryClick = { onShareVetSummaryClick(selectedDog) },
                     onEditMedicalRecordClick = onEditMedicalRecordClick,
                     onDeleteMedicalRecord = onDeleteMedicalRecord,
                     onLogCustomTrackerClick = onLogCustomTrackerClick,
@@ -479,6 +498,8 @@ private fun HistoryTimelinePane(
     onDisableGrowthReminder: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: () -> Unit,
+    onImportBanfieldDocumentClick: () -> Unit,
+    onShareVetSummaryClick: () -> Unit,
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
     onLogCustomTrackerClick: (HealthTracker) -> Unit,
@@ -490,6 +511,15 @@ private fun HistoryTimelinePane(
     val customSymptomTrackers = uiState.symptomTrackers.filter { it.active && it.builtInKey == null }
     val activeSymptomFilter = uiState.selectedSymptomTracker
     val isGrowthPhotoView = uiState.isGrowthPhotoView
+    val showLabTrends = activeSymptomFilter == null &&
+        uiState.labMetricSeries.isNotEmpty() &&
+        (uiState.selectedCategory == HistoryCategory.ALL ||
+            uiState.selectedCategory == HistoryCategory.MEDICAL_RECORDS ||
+            uiState.selectedCategory == HistoryCategory.CUSTOM_TRACKERS)
+    val showXrayTimeline = activeSymptomFilter == null &&
+        uiState.xrayTimelineItems.isNotEmpty() &&
+        (uiState.selectedCategory == HistoryCategory.ALL ||
+            uiState.selectedCategory == HistoryCategory.MEDICAL_RECORDS)
 
     LazyColumn(
         state = listState,
@@ -535,15 +565,64 @@ private fun HistoryTimelinePane(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = if (activeSymptomFilter != null) {
-                                "Log ${activeSymptomFilter.name} for ${selectedDog.name}"
-                            } else {
-                                "Quick Log for ${selectedDog.name}"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (activeSymptomFilter != null) {
+                                    "Log ${activeSymptomFilter.name} for ${selectedDog.name}"
+                                } else {
+                                    "Quick Actions for ${selectedDog.name}"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            AssistChip(
+                                onClick = onShareVetSummaryClick,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text("Vet Summary PDF") }
+                            )
+                        }
+
+                        if (activeSymptomFilter == null && uiState.selectedCategory == HistoryCategory.MEDICAL_RECORDS) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onImportBanfieldDocumentClick,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DocumentScanner,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Import Banfield PDF / Doc")
+                                }
+                                FilledTonalButton(
+                                    onClick = onAddMedicalRecordClick
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Manual")
+                                }
+                            }
+                        }
+
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -570,11 +649,7 @@ private fun HistoryTimelinePane(
                                 }
                                 if (uiState.selectedCategory == HistoryCategory.ALL) {
                                     QuickLogChip("Take Growth Photo", onAddGrowthPhotoClick)
-                                }
-                                if (uiState.selectedCategory == HistoryCategory.ALL ||
-                                    uiState.selectedCategory == HistoryCategory.MEDICAL_RECORDS
-                                ) {
-                                    QuickLogChip("Banfield Record", onAddMedicalRecordClick)
+                                    QuickLogChip("Import Banfield Doc", onImportBanfieldDocumentClick)
                                 }
                                 if (uiState.selectedCategory == HistoryCategory.ALL ||
                                     uiState.selectedCategory == HistoryCategory.CUSTOM_TRACKERS
@@ -593,6 +668,24 @@ private fun HistoryTimelinePane(
                             }
                         }
                     }
+                }
+            }
+
+            if (showLabTrends) {
+                item(key = "lab_value_trends_card") {
+                    LabValueTrendGraphCard(
+                        seriesList = uiState.labMetricSeries,
+                        recordsById = uiState.recordsById
+                    )
+                }
+            }
+
+            if (showXrayTimeline) {
+                item(key = "xray_timeline_card") {
+                    XrayTimelineComparisonCard(
+                        xrayItems = uiState.xrayTimelineItems,
+                        isWideScreen = isWideScreen
+                    )
                 }
             }
 

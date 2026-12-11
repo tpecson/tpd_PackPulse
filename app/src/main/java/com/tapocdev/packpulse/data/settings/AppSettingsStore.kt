@@ -99,6 +99,12 @@ object MeasurementUnitConverter {
         UnitSystem.IMPERIAL -> displayHeight / CM_TO_IN
     }
 
+    fun lengthCmToDisplay(lengthCm: Double, unitSystem: UnitSystem): Double =
+        heightCmToDisplay(lengthCm, unitSystem)
+
+    fun displayLengthToCm(displayLength: Double, unitSystem: UnitSystem): Double =
+        displayHeightToCm(displayLength, unitSystem)
+
     fun formatWeight(weightKg: Double, unitSystem: UnitSystem): String {
         val value = weightKgToDisplay(weightKg, unitSystem)
         return "${formatNumber(value)} ${weightUnitLabel(unitSystem)}"
@@ -109,12 +115,49 @@ object MeasurementUnitConverter {
         return "${formatNumber(value)} ${lengthUnitLabel(unitSystem)}"
     }
 
+    fun formatFineLength(lengthCm: Double, unitSystem: UnitSystem): String {
+        val value = lengthCmToDisplay(lengthCm, unitSystem)
+        return "${formatFineNumber(value)} ${lengthUnitLabel(unitSystem)}"
+    }
+
+    fun formatEditableFineLength(lengthCm: Double?, unitSystem: UnitSystem): String {
+        if (lengthCm == null) return ""
+        return formatFineNumber(lengthCmToDisplay(lengthCm, unitSystem))
+    }
+
     fun formatNumber(value: Double): String {
         val roundedTenths = (value * 10.0).roundToInt() / 10.0
         return if (roundedTenths == roundedTenths.toLong().toDouble()) {
             roundedTenths.toLong().toString()
         } else {
             String.format(Locale.US, "%.1f", roundedTenths)
+        }
+    }
+
+    fun formatFineNumber(value: Double): String {
+        val roundedHundredths = (value * 100.0).roundToInt() / 100.0
+        return if (roundedHundredths == roundedHundredths.toLong().toDouble()) {
+            roundedHundredths.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", roundedHundredths).trimEnd('0').trimEnd('.')
+        }
+    }
+
+    fun parseLengthCmFromText(
+        raw: String,
+        fallbackUnitSystem: UnitSystem = UnitSystem.METRIC
+    ): Double? {
+        val trimmed = raw.trim().lowercase(Locale.US)
+        if (trimmed.isEmpty()) return null
+        val match = Regex("""^(\d+(?:\.\d+)?)\s*(in|inch|inches|"|cm|centimeter|centimeters|mm)?$""")
+            .matchEntire(trimmed)
+            ?: return null
+        val value = match.groupValues[1].toDoubleOrNull() ?: return null
+        return when (match.groupValues[2]) {
+            "in", "inch", "inches", "\"" -> displayLengthToCm(value, UnitSystem.IMPERIAL)
+            "cm", "centimeter", "centimeters" -> value
+            "mm" -> value / 10.0
+            else -> displayLengthToCm(value, fallbackUnitSystem)
         }
     }
 }

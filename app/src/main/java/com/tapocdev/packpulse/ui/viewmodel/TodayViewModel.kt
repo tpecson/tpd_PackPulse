@@ -17,6 +17,7 @@ import com.tapocdev.packpulse.reminders.GrowthReminderSettingsStore
 import com.tapocdev.packpulse.ui.components.dayEndEpochMs
 import com.tapocdev.packpulse.ui.components.dayStartEpochMs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.tapocdev.packpulse.data.local.entity.MedicationIntervalUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,10 +32,11 @@ data class DailyMedicationStatus(
     val schedule: MedicationSchedule,
     val dosesGivenToday: List<MedicationDoseLog>
 ) {
-    val targetDoses: Int get() = schedule.timesPerDay.coerceAtLeast(1)
+    val targetDoses: Int get() = schedule.doseCount
     val givenCount: Int get() = dosesGivenToday.size
     val isComplete: Boolean get() = givenCount >= targetDoses
     val latestDoseEpochMs: Long? get() = dosesGivenToday.maxOfOrNull { it.timestampEpochMs }
+    val periodLabel: String get() = schedule.periodWindowLabel()
 }
 
 data class TodayUiState(
@@ -120,7 +122,7 @@ class TodayViewModel(
             combine(
                 repository.observeDog(dogId),
                 repository.observeMedications(dogId),
-                repository.observeMedicationDoseLogsInRange(dogId, dayStartMs, dayEndMs),
+                repository.observeMedicationDoseLogs(dogId),
                 repository.observeBathroomLogs(dogId),
                 repository.observeCoughLogs(dogId),
                 repository.observeGrowthPhotos(dogId),
@@ -155,9 +157,13 @@ class TodayViewModel(
         val activeMeds = bundle.medications.filter { it.active }
         val dosesByMedId = bundle.todayDoseLogs.groupBy { it.medicationId }
         val dailyMedications = activeMeds.map { med ->
+            val windowStart = medicationWindowStartMs(med, bundle.dayStartMs, bundle.dayEndMs)
+            val dosesInWindow = dosesByMedId[med.id].orEmpty().filter { dose ->
+                dose.timestampEpochMs in windowStart until bundle.dayEndMs
+            }
             DailyMedicationStatus(
                 schedule = med,
-                dosesGivenToday = dosesByMedId[med.id].orEmpty()
+                dosesGivenToday = dosesInWindow
             )
         }
 
@@ -248,13 +254,28 @@ class TodayViewModel(
 
     fun undoLastMedicationDoseToday(schedule: MedicationSchedule) {
         viewModelScope.launch {
-            val start = _dayAnchorMs.value
-            val end = dayEndEpochMs(start)
+            val dayStart = _dayAnchorMs.value
+            val dayEnd = dayEndEpochMs(dayStart)
+            val windowStart = medicationWindowStartMs(schedule, dayStart, dayEnd)
             repository.undoLatestMedicationDoseInRange(
                 medicationId = schedule.id,
-                startEpochMs = start,
-                endEpochMs = end
+                startEpochMs = windowStart,
+                endEpochMs = dayEnd
             )
+        }
+    }
+
+    private fun medicationWindowStartMs(
+        schedule: MedicationSchedule,
+        dayStartMs: Long,
+        dayEndMs: Long
+    ): Long {
+        val unit = schedule.resolvedIntervalUnit()
+        val every = schedule.normalizedIntervalValue()
+        return if (unit == MedicationIntervalUnit.HOURS || (unit == MedicationIntervalUnit.DAY && every == 1)) {
+            dayStartMs
+        } else {
+            (dayEndMs - schedule.periodDurationMillis()).coerceAtLeast(0L)
         }
     }
 

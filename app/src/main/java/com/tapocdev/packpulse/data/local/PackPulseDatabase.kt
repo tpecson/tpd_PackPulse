@@ -13,6 +13,7 @@ import com.tapocdev.packpulse.data.local.dao.DogProfileDao
 import com.tapocdev.packpulse.data.local.dao.GrowthPhotoLogDao
 import com.tapocdev.packpulse.data.local.dao.HealthTrackerDao
 import com.tapocdev.packpulse.data.local.dao.MeasurementLogDao
+import com.tapocdev.packpulse.data.local.dao.MedicalLabValueDao
 import com.tapocdev.packpulse.data.local.dao.MedicalRecordDao
 import com.tapocdev.packpulse.data.local.dao.MedicationDoseLogDao
 import com.tapocdev.packpulse.data.local.dao.MedicationScheduleDao
@@ -23,6 +24,7 @@ import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
+import com.tapocdev.packpulse.data.local.entity.MedicalLabValue
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.local.entity.MedicationDoseLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
@@ -41,10 +43,11 @@ import kotlinx.coroutines.launch
         CoughLog::class,
         GrowthPhotoLog::class,
         MedicalRecord::class,
+        MedicalLabValue::class,
         HealthTracker::class,
         CustomTrackerEntry::class
     ],
-    version = 4,
+    version = 8,
     exportSchema = true
 )
 abstract class PackPulseDatabase : RoomDatabase() {
@@ -56,6 +59,7 @@ abstract class PackPulseDatabase : RoomDatabase() {
     abstract fun coughLogDao(): CoughLogDao
     abstract fun growthPhotoLogDao(): GrowthPhotoLogDao
     abstract fun medicalRecordDao(): MedicalRecordDao
+    abstract fun medicalLabValueDao(): MedicalLabValueDao
     abstract fun healthTrackerDao(): HealthTrackerDao
     abstract fun customTrackerEntryDao(): CustomTrackerEntryDao
 
@@ -137,6 +141,70 @@ abstract class PackPulseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medical_records ADD COLUMN diagnosesText TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE medical_records ADD COLUMN vaccinesText TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE medical_records ADD COLUMN extractedRawText TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE medical_records ADD COLUMN originalFileName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE medical_records ADD COLUMN originalMimeType TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE medical_records ADD COLUMN originalSourceUri TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE medical_records ADD COLUMN xrayImagePathsJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `medical_lab_values` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `dogId` INTEGER NOT NULL,
+                        `medicalRecordId` INTEGER,
+                        `metricName` TEXT NOT NULL,
+                        `numericValue` REAL NOT NULL,
+                        `unit` TEXT NOT NULL,
+                        `referenceMin` REAL,
+                        `referenceMax` REAL,
+                        `referenceRangeText` TEXT NOT NULL,
+                        `measuredAtEpochMs` INTEGER NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        FOREIGN KEY(`dogId`) REFERENCES `dog_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`medicalRecordId`) REFERENCES `medical_records`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medical_lab_values_dogId` ON `medical_lab_values` (`dogId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medical_lab_values_medicalRecordId` ON `medical_lab_values` (`medicalRecordId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medical_lab_values_metricName` ON `medical_lab_values` (`metricName`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medical_lab_values_measuredAtEpochMs` ON `medical_lab_values` (`measuredAtEpochMs`)")
+            }
+        }
+
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN backLengthCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN chestGirthCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN neckCircumferenceCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN bellyWaistGirthCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN frontLegLengthCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN frontPawWidthCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN frontPawLengthCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN rearPawWidthCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN rearPawLengthCm REAL")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN ankleCircumferenceCm REAL")
+            }
+        }
+
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE measurement_logs ADD COLUMN measurementKey TEXT")
+                db.execSQL("ALTER TABLE measurement_logs ADD COLUMN canonicalLengthCm REAL")
+            }
+        }
+
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN intervalValue INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE medication_schedules ADD COLUMN intervalUnit TEXT NOT NULL DEFAULT 'DAY'")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PackPulseDatabase? = null
 
@@ -153,7 +221,15 @@ abstract class PackPulseDatabase : RoomDatabase() {
                 PackPulseDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8
+                )
                 .addCallback(
                     object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {

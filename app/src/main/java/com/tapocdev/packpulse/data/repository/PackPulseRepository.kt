@@ -10,10 +10,17 @@ import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
+import com.tapocdev.packpulse.data.local.entity.MedicalLabValue
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.local.entity.MedicationDoseLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
+import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementCategory
+import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementMetric
+import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
+import com.tapocdev.packpulse.data.settings.UnitSystem
+import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 class PackPulseRepository(
     private val database: PackPulseDatabase,
@@ -28,6 +35,7 @@ class PackPulseRepository(
     private val coughLogDao = database.coughLogDao()
     private val growthPhotoLogDao = database.growthPhotoLogDao()
     private val medicalRecordDao = database.medicalRecordDao()
+    private val medicalLabValueDao = database.medicalLabValueDao()
     private val healthTrackerDao = database.healthTrackerDao()
     private val customTrackerEntryDao = database.customTrackerEntryDao()
 
@@ -45,10 +53,165 @@ class PackPulseRepository(
 
     suspend fun getDogById(dogId: Long): DogProfile? = dogProfileDao.getById(dogId)
 
-    suspend fun insertDog(dog: DogProfile): Long = dogProfileDao.insert(dog).also { onDataChanged() }
+    suspend fun insertDog(
+        dog: DogProfile,
+        recordInitialMeasurements: Boolean = true,
+        timestampEpochMs: Long = System.currentTimeMillis()
+    ): Long = database.withTransaction {
+        val insertedId = dogProfileDao.insert(dog)
+        if (recordInitialMeasurements) {
+            if (dog.weightKg != null || dog.heightCm != null) {
+                measurementLogDao.insert(
+                    MeasurementLog(
+                        dogId = insertedId,
+                        timestampEpochMs = timestampEpochMs,
+                        weightKg = dog.weightKg,
+                        heightCm = dog.heightCm,
+                        measurementKey = when {
+                            dog.weightKg != null && dog.heightCm == null -> TrackedMeasurementMetric.WEIGHT.key
+                            dog.weightKg == null -> TrackedMeasurementMetric.HEIGHT.key
+                            else -> null
+                        },
+                        measurementLabel = when {
+                            dog.weightKg != null && dog.heightCm == null -> TrackedMeasurementMetric.WEIGHT.label
+                            dog.weightKg == null -> TrackedMeasurementMetric.HEIGHT.label
+                            else -> ""
+                        },
+                        notes = "Initial profile measurement"
+                    )
+                )
+            }
+            TrackedMeasurementMetric.clothingAndBootMetrics.forEach { metric ->
+                val valueCm = metric.readCanonicalFrom(dog)
+                if (valueCm != null) {
+                    measurementLogDao.insert(
+                        MeasurementLog(
+                            dogId = insertedId,
+                            timestampEpochMs = timestampEpochMs,
+                            measurementKey = metric.key,
+                            canonicalLengthCm = valueCm,
+                            measurementLabel = metric.label,
+                            measurementValue = MeasurementUnitConverter.formatFineLength(
+                                valueCm,
+                                UnitSystem.METRIC
+                            ),
+                            notes = "Initial fit measurement"
+                        )
+                    )
+                }
+            }
+        }
+        insertedId
+    }.also { onDataChanged() }
 
-    suspend fun updateDog(dog: DogProfile) {
-        dogProfileDao.update(dog)
+    suspend fun updateDog(
+        dog: DogProfile,
+        recordMeasurementChanges: Boolean = true,
+        timestampEpochMs: Long = System.currentTimeMillis()
+    ) {
+        database.withTransaction {
+            val existing = dogProfileDao.getById(dog.id)
+            dogProfileDao.update(dog)
+
+            if (recordMeasurementChanges && existing != null) {
+                val weightChanged = isMeasurementChanged(existing.weightKg, dog.weightKg)
+                val heightChanged = isMeasurementChanged(existing.heightCm, dog.heightCm)
+                val changedFitMetrics = TrackedMeasurementMetric.clothingAndBootMetrics.mapNotNull { metric ->
+                    val oldVal = metric.readCanonicalFrom(existing)
+                    val newVal = metric.readCanonicalFrom(dog)
+                    if (newVal != null && isMeasurementChanged(oldVal, newVal)) {
+                        Triple(metric, oldVal, newVal)
+                    } else {
+                        null
+                    }
+                }
+
+                if (weightChanged || heightChanged || changedFitMetrics.isNotEmpty()) {
+                    val existingLogs = measurementLogDao.getAllForDog(dog.id)
+
+                    if (weightChanged && existing.weightKg != null && existingLogs.none { it.weightKg != null }) {
+                        measurementLogDao.insert(
+                            MeasurementLog(
+                                dogId = dog.id,
+                                timestampEpochMs = (timestampEpochMs - 1_000L).coerceAtLeast(0L),
+                                weightKg = existing.weightKg,
+                                measurementKey = TrackedMeasurementMetric.WEIGHT.key,
+                                measurementLabel = TrackedMeasurementMetric.WEIGHT.label,
+                                notes = "Previous profile measurement"
+                            )
+                        )
+                    }
+                    if (heightChanged && existing.heightCm != null && existingLogs.none { it.heightCm != null }) {
+                        measurementLogDao.insert(
+                            MeasurementLog(
+                                dogId = dog.id,
+                                timestampEpochMs = (timestampEpochMs - 1_000L).coerceAtLeast(0L),
+                                heightCm = existing.heightCm,
+                                measurementKey = TrackedMeasurementMetric.HEIGHT.key,
+                                measurementLabel = TrackedMeasurementMetric.HEIGHT.label,
+                                notes = "Previous profile measurement"
+                            )
+                        )
+                    }
+                    if (weightChanged || heightChanged) {
+                        val loggedWeight = if (weightChanged) dog.weightKg else null
+                        val loggedHeight = if (heightChanged) dog.heightCm else null
+                        measurementLogDao.insert(
+                            MeasurementLog(
+                                dogId = dog.id,
+                                timestampEpochMs = timestampEpochMs,
+                                weightKg = loggedWeight,
+                                heightCm = loggedHeight,
+                                measurementKey = when {
+                                    loggedWeight != null && loggedHeight == null -> TrackedMeasurementMetric.WEIGHT.key
+                                    loggedHeight != null && loggedWeight == null -> TrackedMeasurementMetric.HEIGHT.key
+                                    else -> null
+                                },
+                                measurementLabel = when {
+                                    loggedWeight != null && loggedHeight == null -> TrackedMeasurementMetric.WEIGHT.label
+                                    loggedHeight != null && loggedWeight == null -> TrackedMeasurementMetric.HEIGHT.label
+                                    else -> ""
+                                },
+                                notes = "Updated profile measurement"
+                            )
+                        )
+                    }
+
+                    changedFitMetrics.forEach { (metric, oldVal, newVal) ->
+                        if (oldVal != null && existingLogs.none { logMatchesFitMetric(it, metric) }) {
+                            measurementLogDao.insert(
+                                MeasurementLog(
+                                    dogId = dog.id,
+                                    timestampEpochMs = (timestampEpochMs - 1_000L).coerceAtLeast(0L),
+                                    measurementKey = metric.key,
+                                    canonicalLengthCm = oldVal,
+                                    measurementLabel = metric.label,
+                                    measurementValue = MeasurementUnitConverter.formatFineLength(
+                                        oldVal,
+                                        UnitSystem.METRIC
+                                    ),
+                                    notes = "Previous fit size"
+                                )
+                            )
+                        }
+                        measurementLogDao.insert(
+                            MeasurementLog(
+                                dogId = dog.id,
+                                timestampEpochMs = timestampEpochMs,
+                                measurementKey = metric.key,
+                                canonicalLengthCm = newVal,
+                                measurementLabel = metric.label,
+                                measurementValue = MeasurementUnitConverter.formatFineLength(
+                                    newVal,
+                                    UnitSystem.METRIC
+                                ),
+                                notes = if (oldVal == null) "Initial fit measurement" else "Updated fit measurement"
+                            )
+                        )
+                    }
+                }
+            }
+        }
         onDataChanged()
     }
 
@@ -70,20 +233,48 @@ class PackPulseRepository(
         log: MeasurementLog,
         updateDogBaseline: Boolean = false
     ): Long = database.withTransaction {
-        val insertedId = measurementLogDao.insert(log)
-        if (updateDogBaseline && (log.weightKg != null || log.heightCm != null)) {
-            val dog = dogProfileDao.getById(log.dogId)
+        val matchedFitMetric = (TrackedMeasurementMetric.fromKey(log.measurementKey)
+            ?: TrackedMeasurementMetric.fromLabel(log.measurementLabel))
+            ?.takeIf { it.category != TrackedMeasurementCategory.CORE_VITALS }
+        val resolvedCanonicalCm = log.canonicalLengthCm
+            ?: matchedFitMetric?.let { MeasurementUnitConverter.parseLengthCmFromText(log.measurementValue) }
+        val normalizedLog = if (matchedFitMetric != null) {
+            log.copy(
+                measurementKey = matchedFitMetric.key,
+                canonicalLengthCm = resolvedCanonicalCm
+            )
+        } else {
+            log
+        }
+        val insertedId = measurementLogDao.insert(normalizedLog)
+        if (updateDogBaseline) {
+            val dog = dogProfileDao.getById(normalizedLog.dogId)
             if (dog != null) {
-                dogProfileDao.update(
-                    dog.copy(
-                        weightKg = log.weightKg ?: dog.weightKg,
-                        heightCm = log.heightCm ?: dog.heightCm
-                    )
+                var updatedDog = dog.copy(
+                    weightKg = normalizedLog.weightKg ?: dog.weightKg,
+                    heightCm = normalizedLog.heightCm ?: dog.heightCm
                 )
+                if (matchedFitMetric != null && resolvedCanonicalCm != null) {
+                    updatedDog = matchedFitMetric.applyCanonicalTo(updatedDog, resolvedCanonicalCm)
+                }
+                if (updatedDog != dog) {
+                    dogProfileDao.update(updatedDog)
+                }
             }
         }
         insertedId
     }.also { onDataChanged() }
+
+    private fun isMeasurementChanged(oldValue: Double?, newValue: Double?): Boolean {
+        if (newValue == null) return false
+        if (oldValue == null) return true
+        return abs(newValue - oldValue) >= MEASUREMENT_CHANGE_EPSILON
+    }
+
+    private fun logMatchesFitMetric(log: MeasurementLog, metric: TrackedMeasurementMetric): Boolean {
+        if (log.measurementKey.equals(metric.key, ignoreCase = true)) return true
+        return TrackedMeasurementMetric.fromLabel(log.measurementLabel) == metric
+    }
 
     suspend fun deleteMeasurement(log: MeasurementLog) {
         measurementLogDao.delete(log)
@@ -257,6 +448,9 @@ class PackPulseRepository(
     fun observeAllMedicalRecords(): Flow<List<MedicalRecord>> =
         medicalRecordDao.observeAll()
 
+    suspend fun getMedicalRecordById(id: Long): MedicalRecord? =
+        medicalRecordDao.getById(id)
+
     suspend fun addMedicalRecord(record: MedicalRecord): Long =
         medicalRecordDao.insert(record).also { onDataChanged() }
 
@@ -269,4 +463,95 @@ class PackPulseRepository(
         medicalRecordDao.delete(record)
         onDataChanged()
     }
+
+    // Parsed Medical Lab Values (Graphable History Metrics)
+    fun observeMedicalLabValues(dogId: Long): Flow<List<MedicalLabValue>> =
+        medicalLabValueDao.observeForDog(dogId)
+
+    fun observeMedicalLabValuesForRecord(recordId: Long): Flow<List<MedicalLabValue>> =
+        medicalLabValueDao.observeForRecord(recordId)
+
+    suspend fun getMedicalLabValuesForRecord(recordId: Long): List<MedicalLabValue> =
+        medicalLabValueDao.getForRecord(recordId)
+
+    suspend fun addMedicalLabValue(value: MedicalLabValue): Long =
+        medicalLabValueDao.insert(value).also { onDataChanged() }
+
+    suspend fun deleteMedicalLabValue(value: MedicalLabValue) {
+        medicalLabValueDao.delete(value)
+        onDataChanged()
+    }
+
+    suspend fun saveMedicalRecordWithLabValues(
+        record: MedicalRecord,
+        labValues: List<MedicalLabValue>
+    ): Long = database.withTransaction {
+        val recordId = if (record.id == 0L) {
+            medicalRecordDao.insert(record)
+        } else {
+            medicalRecordDao.update(record)
+            record.id
+        }
+        medicalLabValueDao.deleteForRecord(recordId)
+        if (labValues.isNotEmpty()) {
+            val normalized = labValues
+                .filter { it.metricName.isNotBlank() }
+                .map { item ->
+                    item.copy(
+                        id = 0L,
+                        dogId = record.dogId,
+                        medicalRecordId = recordId,
+                        metricName = item.metricName.trim(),
+                        unit = item.unit.trim(),
+                        referenceRangeText = item.referenceRangeText.trim(),
+                        measuredAtEpochMs = if (item.measuredAtEpochMs > 0L) {
+                            item.measuredAtEpochMs
+                        } else {
+                            record.visitDateEpochMs
+                        },
+                        notes = item.notes.trim()
+                    )
+                }
+            if (normalized.isNotEmpty()) {
+                medicalLabValueDao.insertAll(normalized)
+            }
+        }
+        recordId
+    }.also { onDataChanged() }
+
+    suspend fun loadDogSummarySnapshot(dogId: Long): DogSummarySnapshot? {
+        val dog = dogProfileDao.getById(dogId) ?: return null
+        return DogSummarySnapshot(
+            dog = dog,
+            measurements = measurementLogDao.observeForDog(dogId).first(),
+            medications = medicationScheduleDao.observeForDog(dogId).first(),
+            medicationDoseLogs = medicationDoseLogDao.observeForDog(dogId).first(),
+            bathroomLogs = bathroomLogDao.observeForDog(dogId).first(),
+            coughLogs = coughLogDao.observeForDog(dogId).first(),
+            growthPhotos = growthPhotoLogDao.observeForDog(dogId).first(),
+            medicalRecords = medicalRecordDao.observeForDog(dogId).first(),
+            labValues = medicalLabValueDao.observeForDog(dogId).first(),
+            trackers = healthTrackerDao.observeForDog(dogId).first(),
+            customTrackerEntries = customTrackerEntryDao.observeForDog(dogId).first()
+        )
+    }
+
+    companion object {
+        const val MEASUREMENT_CHANGE_EPSILON = 0.02
+    }
 }
+
+data class DogSummarySnapshot(
+    val dog: DogProfile,
+    val measurements: List<MeasurementLog>,
+    val medications: List<MedicationSchedule>,
+    val medicationDoseLogs: List<MedicationDoseLog>,
+    val bathroomLogs: List<BathroomLog>,
+    val coughLogs: List<CoughLog>,
+    val growthPhotos: List<GrowthPhotoLog>,
+    val medicalRecords: List<MedicalRecord>,
+    val labValues: List<MedicalLabValue>,
+    val trackers: List<HealthTracker>,
+    val customTrackerEntries: List<CustomTrackerEntry>
+)
+

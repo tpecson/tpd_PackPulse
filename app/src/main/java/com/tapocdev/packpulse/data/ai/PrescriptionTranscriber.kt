@@ -21,12 +21,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+import com.tapocdev.packpulse.data.local.entity.MedicationIntervalUnit
+import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
+
 data class TranscribedPrescription(
     val medicationName: String,
     val dosage: String,
     val timesPerDay: Int,
     val scheduleNotes: String,
-    val rawTranscript: String = ""
+    val rawTranscript: String = "",
+    val intervalValue: Int = 1,
+    val intervalUnit: String = MedicationSchedule.INTERVAL_DAY
 )
 
 sealed interface PrescriptionTranscriptionResult {
@@ -44,6 +49,8 @@ private data class ParsedPrescriptionPayload(
     val medicationName: String = "",
     val dosage: String = "",
     val timesPerDay: Int = 1,
+    val intervalValue: Int = 1,
+    val intervalUnit: String = MedicationSchedule.INTERVAL_DAY,
     val scheduleNotes: String = "",
     val rawTranscript: String = ""
 )
@@ -125,10 +132,12 @@ class GeminiPrescriptionTranscriber(
             Return ONLY a JSON object with these exact keys:
             - "medicationName": string (drug name and brand/generic if visible, e.g. "Proin (Phenylpropanolamine)")
             - "dosage": string (strength and unit/form per dose, e.g. "25 mg chewable" or "1 tablet")
-            - "timesPerDay": integer (number of doses per day, minimum 1; e.g. BID / twice daily = 2, TID = 3, SID / once daily = 1)
+            - "timesPerDay": integer (number of doses given per interval, minimum 1; e.g. BID / twice daily = 2, "2 every 8 hrs" = 2, monthly Simparica Trio = 1)
+            - "intervalValue": integer (number of interval units between doses, minimum 1; e.g. "every 8 hrs" = 8, daily = 1, monthly = 1, every 2 weeks = 2)
+            - "intervalUnit": string (one of "HOURS", "DAY", "WEEK", or "MONTH"; e.g. "HOURS" for q8h/q12h, "DAY" for SID/BID/TID, "WEEK" for weekly, "MONTH" for monthly preventatives like Simparica Trio)
             - "scheduleNotes": string (administration instructions, meal notes, clinic/vet name, refill info if visible)
             - "rawTranscript": string (complete readable text transcribed from the prescription label)
-            If a field is not visible, use an empty string (or 1 for timesPerDay).
+            If a field is not visible, use an empty string (or 1 for timesPerDay/intervalValue and "DAY" for intervalUnit).
         """.trimIndent()
 
         val body = buildJsonObject {
@@ -217,12 +226,15 @@ class GeminiPrescriptionTranscriber(
 
                 val cleanedJson = stripMarkdownCodeFences(rawText)
                 val payload = lenientJson.decodeFromString<ParsedPrescriptionPayload>(cleanedJson)
+                val normalizedUnit = MedicationIntervalUnit.fromKey(payload.intervalUnit).storageKey
                 TranscribedPrescription(
                     medicationName = payload.medicationName.trim(),
                     dosage = payload.dosage.trim(),
                     timesPerDay = payload.timesPerDay.coerceAtLeast(1),
                     scheduleNotes = payload.scheduleNotes.trim(),
-                    rawTranscript = payload.rawTranscript.trim().ifBlank { cleanedJson }
+                    rawTranscript = payload.rawTranscript.trim().ifBlank { cleanedJson },
+                    intervalValue = payload.intervalValue.coerceAtLeast(1),
+                    intervalUnit = normalizedUnit
                 )
             } catch (_: Exception) {
                 null

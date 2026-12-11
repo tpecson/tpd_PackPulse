@@ -14,6 +14,9 @@ interface MeasurementLogDao {
     @Query("SELECT * FROM measurement_logs WHERE dogId = :dogId ORDER BY timestampEpochMs DESC")
     fun observeForDog(dogId: Long): Flow<List<MeasurementLog>>
 
+    @Query("SELECT * FROM measurement_logs WHERE dogId = :dogId ORDER BY timestampEpochMs DESC")
+    suspend fun getAllForDog(dogId: Long): List<MeasurementLog>
+
     @Query("SELECT * FROM measurement_logs ORDER BY timestampEpochMs DESC")
     fun observeAll(): Flow<List<MeasurementLog>>
 

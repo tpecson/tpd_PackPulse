@@ -1,5 +1,6 @@
 package com.tapocdev.packpulse.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Medication
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -60,11 +65,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tapocdev.packpulse.data.local.entity.ClothingAndBootMeasurements
 import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
+import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementCategory
 import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
 import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.ui.components.CompactDogSelectorStrip
@@ -96,6 +103,9 @@ fun DogProfileScreen(
     onAddCustomTrackerClick: (DogProfile) -> Unit,
     onEditCustomTrackerClick: (HealthTracker) -> Unit,
     onLogCustomTrackerClick: (HealthTracker) -> Unit,
+    onShareVetSummaryClick: (DogProfile) -> Unit = {},
+    onOpenClothingAndBootSizesClick: (DogProfile) -> Unit = {},
+    onOpenMeasurementGraphsClick: (DogProfile, TrackedMeasurementCategory?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -117,6 +127,14 @@ fun DogProfileScreen(
                     }
                 },
                 actions = {
+                    uiState.selectedDog?.let { dog ->
+                        IconButton(onClick = { onShareVetSummaryClick(dog) }) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share / Export Vet Summary"
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenSettingsClick) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -209,6 +227,11 @@ fun DogProfileScreen(
                     onAddCustomTrackerClick = { onAddCustomTrackerClick(selectedDog) },
                     onEditCustomTrackerClick = onEditCustomTrackerClick,
                     onLogCustomTrackerClick = onLogCustomTrackerClick,
+                    onShareVetSummaryClick = { onShareVetSummaryClick(selectedDog) },
+                    onOpenClothingAndBootSizesClick = { onOpenClothingAndBootSizesClick(selectedDog) },
+                    onOpenMeasurementGraphsClick = { category ->
+                        onOpenMeasurementGraphsClick(selectedDog, category)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -252,6 +275,11 @@ fun DogProfileScreen(
                     onAddCustomTrackerClick = { onAddCustomTrackerClick(selectedDog) },
                     onEditCustomTrackerClick = onEditCustomTrackerClick,
                     onLogCustomTrackerClick = onLogCustomTrackerClick,
+                    onShareVetSummaryClick = { onShareVetSummaryClick(selectedDog) },
+                    onOpenClothingAndBootSizesClick = { onOpenClothingAndBootSizesClick(selectedDog) },
+                    onOpenMeasurementGraphsClick = { category ->
+                        onOpenMeasurementGraphsClick(selectedDog, category)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -287,11 +315,17 @@ private fun ProfileContentPane(
     onAddCustomTrackerClick: () -> Unit,
     onEditCustomTrackerClick: (HealthTracker) -> Unit,
     onLogCustomTrackerClick: (HealthTracker) -> Unit,
+    onShareVetSummaryClick: () -> Unit,
+    onOpenClothingAndBootSizesClick: () -> Unit,
+    onOpenMeasurementGraphsClick: (TrackedMeasurementCategory?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
     val latestByTrackerId = remember(customTrackerEntries) {
         customTrackerEntries.groupBy { it.trackerId }.mapValues { it.value.firstOrNull() }
+    }
+    val activeMedications = remember(medications) {
+        medications.filter { it.active }
     }
 
     LazyColumn(
@@ -303,8 +337,13 @@ private fun ProfileContentPane(
         item(key = "hero_${dog.id}") {
             DogHeroHeaderCard(
                 dog = dog,
+                unitSystem = unitSystem,
+                activeMedications = activeMedications,
                 onChangeAvatarClick = onChangeAvatarClick,
-                onEditProfileClick = onEditProfileClick
+                onEditProfileClick = onEditProfileClick,
+                onShareVetSummaryClick = onShareVetSummaryClick,
+                onOpenClothingAndBootSizesClick = onOpenClothingAndBootSizesClick,
+                onOpenMeasurementGraphsClick = { onOpenMeasurementGraphsClick(null) }
             )
         }
 
@@ -322,6 +361,8 @@ private fun ProfileContentPane(
                         unitSystem = unitSystem,
                         onAddMeasurementClick = onAddMeasurementClick,
                         onDeleteMeasurement = onDeleteMeasurement,
+                        onOpenClothingAndBootSizesClick = onOpenClothingAndBootSizesClick,
+                        onOpenMeasurementGraphsClick = { onOpenMeasurementGraphsClick(null) },
                         modifier = Modifier.weight(1f)
                     )
                     MedicationsCard(
@@ -362,6 +403,14 @@ private fun ProfileContentPane(
                 }
             }
         } else {
+            item(key = "meds_compact") {
+                MedicationsCard(
+                    medications = medications,
+                    onAddMedicationClick = onAddMedicationClick,
+                    onEditMedicationClick = onEditMedicationClick,
+                    onToggleMedication = onToggleMedication
+                )
+            }
             item(key = "vitals_compact") {
                 VitalsAndMeasurementsCard(
                     dog = dog,
@@ -369,15 +418,9 @@ private fun ProfileContentPane(
                     measurementTypes = measurementTypes,
                     unitSystem = unitSystem,
                     onAddMeasurementClick = onAddMeasurementClick,
-                    onDeleteMeasurement = onDeleteMeasurement
-                )
-            }
-            item(key = "meds_compact") {
-                MedicationsCard(
-                    medications = medications,
-                    onAddMedicationClick = onAddMedicationClick,
-                    onEditMedicationClick = onEditMedicationClick,
-                    onToggleMedication = onToggleMedication
+                    onDeleteMeasurement = onDeleteMeasurement,
+                    onOpenClothingAndBootSizesClick = onOpenClothingAndBootSizesClick,
+                    onOpenMeasurementGraphsClick = { onOpenMeasurementGraphsClick(null) }
                 )
             }
             item(key = "symptoms_compact") {
@@ -411,9 +454,27 @@ private fun ProfileContentPane(
 @Composable
 private fun DogHeroHeaderCard(
     dog: DogProfile,
+    unitSystem: UnitSystem,
+    activeMedications: List<MedicationSchedule>,
     onChangeAvatarClick: () -> Unit,
-    onEditProfileClick: () -> Unit
+    onEditProfileClick: () -> Unit,
+    onShareVetSummaryClick: () -> Unit,
+    onOpenClothingAndBootSizesClick: () -> Unit,
+    onOpenMeasurementGraphsClick: () -> Unit
 ) {
+    val weightLabel = dog.weightKg?.let {
+        MeasurementUnitConverter.formatWeight(it, unitSystem)
+    } ?: "Not set"
+    val heightLabel = dog.heightCm?.let {
+        MeasurementUnitConverter.formatHeight(it, unitSystem)
+    } ?: "Not set"
+    val activeMedSummary = when {
+        activeMedications.isEmpty() -> "None"
+        activeMedications.size == 1 -> activeMedications.first().medicationName.substringBefore(" (")
+        else -> "${activeMedications.size} active"
+    }
+    val fitCount = dog.clothingAndBootMeasurementCount()
+
     ElevatedCard(
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -478,8 +539,76 @@ private fun DogHeroHeaderCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Edit Profile", style = MaterialTheme.typography.labelLarge)
                         }
+                        FilledTonalButton(
+                            onClick = onOpenClothingAndBootSizesClick,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Checkroom,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (fitCount > 0) {
+                                    "Clothing & Boot Sizes ($fitCount)"
+                                } else {
+                                    "Clothing & Boot Sizes"
+                                },
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenMeasurementGraphsClick,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ShowChart,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Graph", style = MaterialTheme.typography.labelLarge)
+                        }
+                        OutlinedButton(
+                            onClick = onShareVetSummaryClick,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Vet Summary", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
+            }
+
+            // Core Stats Front-and-Center: Weight, Height, Active Medications
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricTile(
+                    icon = Icons.Default.Scale,
+                    label = "Weight",
+                    value = weightLabel,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    icon = Icons.Default.Straighten,
+                    label = "Height",
+                    value = heightLabel,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    icon = Icons.Default.Medication,
+                    label = "Active Meds",
+                    value = activeMedSummary,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             if (dog.notes.isNotBlank()) {
@@ -508,9 +637,20 @@ private fun VitalsAndMeasurementsCard(
     unitSystem: UnitSystem,
     onAddMeasurementClick: (String?) -> Unit,
     onDeleteMeasurement: (MeasurementLog) -> Unit,
+    onOpenClothingAndBootSizesClick: () -> Unit,
+    onOpenMeasurementGraphsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val dateFormatter = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    val fitCount = dog.clothingAndBootMeasurementCount()
+    val fitPreview = remember(dog, unitSystem) {
+        buildList {
+            dog.backLengthCm?.let { add("Back ${MeasurementUnitConverter.formatFineLength(it, unitSystem)}") }
+            dog.chestGirthCm?.let { add("Chest ${MeasurementUnitConverter.formatFineLength(it, unitSystem)}") }
+            dog.neckCircumferenceCm?.let { add("Neck ${MeasurementUnitConverter.formatFineLength(it, unitSystem)}") }
+            dog.frontPawWidthCm?.let { add("Front paw ${MeasurementUnitConverter.formatFineLength(it, unitSystem)}") }
+        }.take(3).joinToString(" • ")
+    }
 
     Card(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -539,37 +679,78 @@ private fun VitalsAndMeasurementsCard(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                TextButton(onClick = { onAddMeasurementClick(null) }) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Log")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    TextButton(onClick = onOpenMeasurementGraphsClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ShowChart,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Graph")
+                    }
+                    TextButton(onClick = { onAddMeasurementClick(null) }) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Log")
+                    }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            // Secondary Measurements Entry Row: Clothing & Boot Sizes
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenClothingAndBootSizesClick)
             ) {
-                MetricTile(
-                    icon = Icons.Default.Scale,
-                    label = "Weight",
-                    value = dog.weightKg?.let {
-                        MeasurementUnitConverter.formatWeight(it, unitSystem)
-                    } ?: "Not set",
-                    modifier = Modifier.weight(1f)
-                )
-                MetricTile(
-                    icon = Icons.Default.Straighten,
-                    label = "Height",
-                    value = dog.heightCm?.let {
-                        MeasurementUnitConverter.formatHeight(it, unitSystem)
-                    } ?: "Not set",
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Checkroom,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Clothing & Boot Sizes",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = if (fitCount > 0) {
+                                "$fitCount/${ClothingAndBootMeasurements.TOTAL_FIELD_COUNT} saved" +
+                                    if (fitPreview.isNotBlank()) " • $fitPreview" else ""
+                            } else {
+                                "Tap to record back, chest, neck, waist, leg, paw & ankle sizes"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Open Clothing & Boot Sizes",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
 
             if (measurementTypes.isNotEmpty()) {
@@ -615,8 +796,13 @@ private fun VitalsAndMeasurementsCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             val primarySummary = buildList {
-                                if (entry.measurementLabel.isNotBlank() && entry.measurementValue.isNotBlank()) {
-                                    add("${entry.measurementLabel}: ${entry.measurementValue}")
+                                if (entry.measurementLabel.isNotBlank()) {
+                                    val formattedFit = entry.canonicalLengthCm?.let {
+                                        MeasurementUnitConverter.formatFineLength(it, unitSystem)
+                                    } ?: entry.measurementValue
+                                    if (formattedFit.isNotBlank()) {
+                                        add("${entry.measurementLabel}: $formattedFit")
+                                    }
                                 }
                                 entry.weightKg?.let {
                                     add(MeasurementUnitConverter.formatWeight(it, unitSystem))
@@ -671,29 +857,35 @@ private fun MetricTile(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(12.dp)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -767,7 +959,7 @@ private fun MedicationsCard(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${med.dosage} • ${med.timesPerDay}x/day • ${if (med.active) "Active" else "Paused"}",
+                                text = "${med.dosage} • ${med.formattedScheduleSummary()} • ${if (med.active) "Active" else "Paused"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (med.active) {
                                     MaterialTheme.colorScheme.primary

@@ -2,19 +2,26 @@ package com.tapocdev.packpulse.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
@@ -22,10 +29,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExposurePlus1
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.PermMedia
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -35,14 +44,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tapocdev.packpulse.data.local.entity.BathroomLog
 import com.tapocdev.packpulse.data.local.entity.CoughLog
@@ -50,8 +63,12 @@ import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
+import com.tapocdev.packpulse.data.medical.VetSummaryPdfGenerator
 import com.tapocdev.packpulse.data.storage.DogMediaStorage
+import com.tapocdev.packpulse.ui.sheets.PdfPagePreviewDialog
+import com.tapocdev.packpulse.ui.sheets.XrayFullScreenDialog
 import com.tapocdev.packpulse.ui.viewmodel.TimelineEvent
+import java.io.File
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -318,30 +335,136 @@ private fun TimelineEventBody(event: TimelineEvent) {
         }
 
         is TimelineEvent.Medical -> {
+            val context = LocalContext.current
+            val rec = event.record
+            val xrayPaths = remember(rec.xrayImagePathsJson) { rec.xrayImagePaths() }
+            val hasStoredFile = remember(rec.sourceUriOrPath) {
+                rec.sourceUriOrPath.isNotBlank() && File(rec.sourceUriOrPath).exists()
+            }
+            val isPdf = remember(rec.sourceUriOrPath, rec.originalMimeType) {
+                hasStoredFile && DogMediaStorage.isPdfPathOrMime(rec.sourceUriOrPath, rec.originalMimeType)
+            }
+            var showPdfDialog by remember { mutableStateOf(false) }
+            var fullscreenXray by remember { mutableStateOf<String?>(null) }
+
             Text(
-                text = formatMedicalSourceLabel(event.record.sourceType),
+                text = formatMedicalSourceLabel(rec.sourceType),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
-            if (event.record.summary.isNotBlank()) {
+            if (rec.diagnosesText.isNotBlank()) {
                 Text(
-                    text = event.record.summary,
+                    text = "Diagnoses: ${rec.diagnosesText}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (rec.summary.isNotBlank()) {
+                Text(
+                    text = rec.summary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (event.record.medicationsText.isNotBlank()) {
+            if (rec.medicationsText.isNotBlank()) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Rx / Vaccines: ${event.record.medicationsText}",
+                        text = "Medications: ${rec.medicationsText}",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(8.dp)
                     )
                 }
+            }
+            if (rec.vaccinesText.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Vaccines: ${rec.vaccinesText}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+            }
+            if (event.labValues.isNotEmpty()) {
+                MedicalLabBadgesRow(labValues = event.labValues)
+            }
+            if (xrayPaths.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(xrayPaths, key = { it }) { path ->
+                        val xrayBmp by rememberLocalImageBitmap(path)
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(Color.Black)
+                                .clickable { fullscreenXray = path }
+                        ) {
+                            if (xrayBmp != null) {
+                                Image(
+                                    bitmap = xrayBmp!!,
+                                    contentDescription = "Attached X-ray",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (hasStoredFile) {
+                AssistChip(
+                    onClick = {
+                        if (isPdf) {
+                            showPdfDialog = true
+                        } else {
+                            val intent = VetSummaryPdfGenerator.createViewFileIntent(
+                                context = context,
+                                localFilePath = rec.sourceUriOrPath,
+                                mimeType = rec.originalMimeType
+                            )
+                            if (intent != null) {
+                                runCatching { context.startActivity(intent) }
+                            }
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isPdf) Icons.Default.PictureAsPdf else Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = rec.originalFileName.ifBlank { rec.sourceUriOrPath.substringAfterLast('/') },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+            }
+
+            if (showPdfDialog && isPdf) {
+                PdfPagePreviewDialog(
+                    pdfFile = File(rec.sourceUriOrPath),
+                    title = rec.originalFileName.ifBlank { rec.title },
+                    onDismiss = { showPdfDialog = false }
+                )
+            }
+            if (fullscreenXray != null) {
+                XrayFullScreenDialog(
+                    imagePath = fullscreenXray.orEmpty(),
+                    caption = rec.title.ifBlank { "Radiograph" },
+                    onDismiss = { fullscreenXray = null }
+                )
             }
         }
 
@@ -489,7 +612,44 @@ fun formatFatigueLabel(level: String): String = when (level) {
 
 fun formatMedicalSourceLabel(source: String): String = when (source) {
     MedicalRecord.SOURCE_BANFIELD_PDF -> "Banfield PDF"
+    MedicalRecord.SOURCE_BANFIELD_TEXT -> "Banfield Document"
+    MedicalRecord.SOURCE_XRAY_IMAGE -> "X-Ray / Radiograph"
     MedicalRecord.SOURCE_VET_SUMMARY -> "Vet Summary"
     MedicalRecord.SOURCE_MANUAL -> "Manual Note"
     else -> source
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MedicalLabBadgesRow(
+    labValues: List<com.tapocdev.packpulse.data.local.entity.MedicalLabValue>
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        labValues.take(8).forEach { lab ->
+            val outOfRange = lab.isOutOfRange()
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = if (outOfRange) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                }
+            ) {
+                Text(
+                    text = "${lab.metricName}: ${lab.formattedValue()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (outOfRange) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
 }

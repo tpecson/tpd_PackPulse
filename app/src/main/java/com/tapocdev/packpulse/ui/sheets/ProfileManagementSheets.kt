@@ -36,7 +36,11 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -71,6 +75,7 @@ import com.tapocdev.packpulse.data.ai.PrescriptionTranscriber
 import com.tapocdev.packpulse.data.ai.PrescriptionTranscriptionResult
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
+import com.tapocdev.packpulse.data.local.entity.MedicationIntervalUnit
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.settings.AppSettingsState
 import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
@@ -284,22 +289,30 @@ fun MeasurementEntrySheet(
     val weightUnit = MeasurementUnitConverter.weightUnitLabel(unitSystem)
     val lengthUnit = MeasurementUnitConverter.lengthUnitLabel(unitSystem)
 
-    var weightText by rememberSaveable(dog.id, unitSystem) {
+    var weightText by rememberSaveable(dog.id, unitSystem, initialMeasurementLabel) {
         mutableStateOf(
-            dog.weightKg?.let {
-                MeasurementUnitConverter.formatNumber(
-                    MeasurementUnitConverter.weightKgToDisplay(it, unitSystem)
-                )
-            }.orEmpty()
+            if (initialMeasurementLabel.isNotBlank()) {
+                ""
+            } else {
+                dog.weightKg?.let {
+                    MeasurementUnitConverter.formatNumber(
+                        MeasurementUnitConverter.weightKgToDisplay(it, unitSystem)
+                    )
+                }.orEmpty()
+            }
         )
     }
-    var heightText by rememberSaveable(dog.id, unitSystem) {
+    var heightText by rememberSaveable(dog.id, unitSystem, initialMeasurementLabel) {
         mutableStateOf(
-            dog.heightCm?.let {
-                MeasurementUnitConverter.formatNumber(
-                    MeasurementUnitConverter.heightCmToDisplay(it, unitSystem)
-                )
-            }.orEmpty()
+            if (initialMeasurementLabel.isNotBlank()) {
+                ""
+            } else {
+                dog.heightCm?.let {
+                    MeasurementUnitConverter.formatNumber(
+                        MeasurementUnitConverter.heightCmToDisplay(it, unitSystem)
+                    )
+                }.orEmpty()
+            }
         )
     }
     var customLabel by rememberSaveable(dog.id, initialMeasurementLabel) {
@@ -472,6 +485,13 @@ fun MedicationEditorSheet(
     var timesPerDayText by rememberSaveable(initialSchedule.id) {
         mutableStateOf(initialSchedule.timesPerDay.coerceAtLeast(1).toString())
     }
+    var intervalValueText by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(initialSchedule.normalizedIntervalValue().toString())
+    }
+    var intervalUnitKey by rememberSaveable(initialSchedule.id) {
+        mutableStateOf(initialSchedule.resolvedIntervalUnit().storageKey)
+    }
+    var intervalMenuExpanded by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
     var scheduleNotes by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.scheduleNotes) }
     var active by rememberSaveable(initialSchedule.id) { mutableStateOf(initialSchedule.active) }
     var prescriptionPhotoPath by rememberSaveable(initialSchedule.id) {
@@ -505,6 +525,8 @@ fun MedicationEditorSheet(
                     if (rx.medicationName.isNotBlank()) medicationName = rx.medicationName
                     if (rx.dosage.isNotBlank()) dosage = rx.dosage
                     timesPerDayText = rx.timesPerDay.coerceAtLeast(1).toString()
+                    intervalValueText = rx.intervalValue.coerceAtLeast(1).toString()
+                    intervalUnitKey = MedicationIntervalUnit.fromKey(rx.intervalUnit).storageKey
                     if (rx.scheduleNotes.isNotBlank()) scheduleNotes = rx.scheduleNotes
                     prescriptionTranscript = rx.rawTranscript
                     aiStatusMessage = "Prescription transcribed! Review fields below and save."
@@ -576,7 +598,14 @@ fun MedicationEditorSheet(
 
     val parsedTimes = timesPerDayText.trim().toIntOrNull()
     val timesInvalid = parsedTimes == null || parsedTimes <= 0
-    val canSave = !isTranscribing && medicationName.trim().isNotEmpty() && dosage.trim().isNotEmpty() && !timesInvalid
+    val parsedIntervalValue = intervalValueText.trim().toIntOrNull()
+    val intervalValueInvalid = parsedIntervalValue == null || parsedIntervalValue <= 0
+    val selectedIntervalUnit = MedicationIntervalUnit.fromKey(intervalUnitKey)
+    val canSave = !isTranscribing &&
+        medicationName.trim().isNotEmpty() &&
+        dosage.trim().isNotEmpty() &&
+        !timesInvalid &&
+        !intervalValueInvalid
     val prescriptionPreviewBitmap by rememberLocalImageBitmap(prescriptionPhotoPath)
 
     ModalBottomSheet(
@@ -778,15 +807,39 @@ fun MedicationEditorSheet(
             }
 
             if (!isEditing) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     AssistChip(
                         onClick = {
                             medicationName = "Proin (Phenylpropanolamine)"
                             dosage = "25 mg chewable"
                             timesPerDayText = "2"
+                            intervalValueText = "1"
+                            intervalUnitKey = MedicationIntervalUnit.DAY.storageKey
                             scheduleNotes = "Give with morning and evening meals."
                         },
-                        label = { Text("Quick-fill Proin 25 mg BID") }
+                        label = { Text("Proin 25 mg (2x / day)") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            medicationName = "Simparica Trio"
+                            dosage = "1 chewable"
+                            timesPerDayText = "1"
+                            intervalValueText = "1"
+                            intervalUnitKey = MedicationIntervalUnit.MONTH.storageKey
+                            scheduleNotes = "Give once monthly with or without food."
+                        },
+                        label = { Text("Simparica Trio (Monthly)") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            timesPerDayText = "2"
+                            intervalValueText = "8"
+                            intervalUnitKey = MedicationIntervalUnit.HOURS.storageKey
+                        },
+                        label = { Text("2 every 8 hrs") }
                     )
                 }
             }
@@ -795,32 +848,109 @@ fun MedicationEditorSheet(
                 value = medicationName,
                 onValueChange = { medicationName = it },
                 label = { Text("Medication Name *") },
-                placeholder = { Text("e.g., Proin (Phenylpropanolamine)") },
+                placeholder = { Text("e.g., Simparica Trio or Proin") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = dosage,
+                onValueChange = { dosage = it },
+                label = { Text("Dosage *") },
+                placeholder = { Text("e.g., 25 mg chewable or 1 tablet") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
             ) {
                 OutlinedTextField(
-                    value = dosage,
-                    onValueChange = { dosage = it },
-                    label = { Text("Dosage *") },
-                    placeholder = { Text("e.g., 25 mg") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.4f)
-                )
-                OutlinedTextField(
                     value = timesPerDayText,
-                    onValueChange = { timesPerDayText = it },
-                    label = { Text("Times / Day *") },
+                    onValueChange = { input ->
+                        if (input.isEmpty() || input.all { it.isDigit() }) {
+                            timesPerDayText = input
+                        }
+                    },
+                    label = { Text("Doses *") },
+                    placeholder = { Text("1") },
                     singleLine = true,
                     isError = timesInvalid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.85f)
                 )
+                OutlinedTextField(
+                    value = intervalValueText,
+                    onValueChange = { input ->
+                        if (input.isEmpty() || input.all { it.isDigit() }) {
+                            intervalValueText = input
+                        }
+                    },
+                    label = { Text("Every *") },
+                    placeholder = { Text("1") },
+                    singleLine = true,
+                    isError = intervalValueInvalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(0.85f)
+                )
+                ExposedDropdownMenuBox(
+                    expanded = intervalMenuExpanded,
+                    onExpandedChange = { intervalMenuExpanded = !intervalMenuExpanded },
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    OutlinedTextField(
+                        value = selectedIntervalUnit.dropdownLabel,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text("Interval *") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = intervalMenuExpanded)
+                        },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = intervalMenuExpanded,
+                        onDismissRequest = { intervalMenuExpanded = false }
+                    ) {
+                        MedicationIntervalUnit.entries.forEach { unit ->
+                            DropdownMenuItem(
+                                text = { Text(unit.dropdownLabel) },
+                                onClick = {
+                                    intervalUnitKey = unit.storageKey
+                                    intervalMenuExpanded = false
+                                },
+                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!timesInvalid && !intervalValueInvalid) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Schedule: ${
+                            MedicationSchedule.formatScheduleSummary(
+                                doseCount = parsedTimes ?: 1,
+                                intervalValue = parsedIntervalValue ?: 1,
+                                intervalUnit = selectedIntervalUnit
+                            )
+                        }",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -886,6 +1016,8 @@ fun MedicationEditorSheet(
                                     medicationName = medicationName.trim(),
                                     dosage = dosage.trim(),
                                     timesPerDay = parsedTimes ?: 1,
+                                    intervalValue = parsedIntervalValue ?: 1,
+                                    intervalUnit = selectedIntervalUnit.storageKey,
                                     scheduleNotes = scheduleNotes.trim(),
                                     active = active,
                                     prescriptionPhotoPath = prescriptionPhotoPath,

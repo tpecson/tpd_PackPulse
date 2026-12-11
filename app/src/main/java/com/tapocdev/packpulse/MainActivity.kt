@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
                     profileViewModel = profileViewModel,
                     historyViewModel = historyViewModel,
                     prescriptionTranscriber = app.prescriptionTranscriber,
+                    medicalRecordAiParser = app.medicalRecordAiParser,
                     aiApiConfigStore = app.aiApiConfigStore,
                     onOpenExactAlarmSettings = {
                         startActivity(app.growthReminderScheduler.createExactAlarmSettingsIntent())

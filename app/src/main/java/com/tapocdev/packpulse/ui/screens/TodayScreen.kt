@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -90,6 +91,7 @@ fun TodayScreen(
     onDeleteCustomTrackerEntry: (CustomTrackerEntry) -> Unit,
     onOpenFullHistory: () -> Unit,
     onOpenSettingsClick: () -> Unit,
+    onShareVetSummaryClick: (DogProfile) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val todayLabel = remember(uiState.dayStartEpochMs) {
@@ -116,6 +118,14 @@ fun TodayScreen(
                     }
                 },
                 actions = {
+                    if (selectedDog != null) {
+                        IconButton(onClick = { onShareVetSummaryClick(selectedDog) }) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share / Export Vet Summary"
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenSettingsClick) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -570,7 +580,7 @@ private fun MedicationsTodayCard(
                                     }
                                 }
                                 Text(
-                                    text = "${schedule.dosage} • ${status.givenCount}/${status.targetDoses} doses today",
+                                    text = "${schedule.dosage} • ${schedule.formattedScheduleSummary()} • ${status.givenCount}/${status.targetDoses} ${status.periodLabel}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (status.isComplete) {
                                         MaterialTheme.colorScheme.primary

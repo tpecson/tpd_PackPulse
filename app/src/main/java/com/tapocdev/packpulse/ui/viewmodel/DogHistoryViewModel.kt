@@ -9,10 +9,16 @@ import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
+import com.tapocdev.packpulse.data.local.entity.MedicalLabValue
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
+import com.tapocdev.packpulse.data.repository.DogSummarySnapshot
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
 import com.tapocdev.packpulse.reminders.GrowthReminderConfig
 import com.tapocdev.packpulse.reminders.GrowthReminderScheduler
+import com.tapocdev.packpulse.ui.components.LabMetricSeries
+import com.tapocdev.packpulse.ui.components.XrayTimelineItem
+import com.tapocdev.packpulse.ui.components.buildLabMetricSeries
+import com.tapocdev.packpulse.ui.components.buildXrayTimelineItems
 import com.tapocdev.packpulse.ui.components.dayStartEpochMs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -53,7 +59,10 @@ sealed interface TimelineEvent {
         override val uniqueKey: String get() = "growth_${log.id}"
     }
 
-    data class Medical(val record: MedicalRecord) : TimelineEvent {
+    data class Medical(
+        val record: MedicalRecord,
+        val labValues: List<MedicalLabValue> = emptyList()
+    ) : TimelineEvent {
         override val timestampEpochMs: Long get() = record.visitDateEpochMs
         override val uniqueKey: String get() = "medical_${record.id}"
     }
@@ -82,6 +91,9 @@ data class DogHistoryUiState(
     val coughLogs: List<CoughLog> = emptyList(),
     val growthPhotos: List<GrowthPhotoLog> = emptyList(),
     val medicalRecords: List<MedicalRecord> = emptyList(),
+    val medicalLabValues: List<MedicalLabValue> = emptyList(),
+    val labMetricSeries: List<LabMetricSeries> = emptyList(),
+    val xrayTimelineItems: List<XrayTimelineItem> = emptyList(),
     val symptomTrackers: List<HealthTracker> = emptyList(),
     val customTrackers: List<HealthTracker> = emptyList(),
     val customTrackerEntries: List<CustomTrackerEntry> = emptyList(),
@@ -92,6 +104,13 @@ data class DogHistoryUiState(
     val canScheduleExactAlarms: Boolean = true,
     val isLoading: Boolean = true
 ) {
+    val labValuesByRecordId: Map<Long, List<MedicalLabValue>>
+        get() = medicalLabValues
+            .filter { it.medicalRecordId != null }
+            .groupBy { it.medicalRecordId!! }
+
+    val recordsById: Map<Long, MedicalRecord>
+        get() = medicalRecords.associateBy { it.id }
     val selectedSymptomTracker: HealthTracker?
         get() = selectedSymptomTrackerId?.let { id ->
             symptomTrackers.find { it.id == id } ?: customTrackers.find { it.id == id }
@@ -147,6 +166,7 @@ class DogHistoryViewModel(
         val coughLogs: List<CoughLog>,
         val growthPhotos: List<GrowthPhotoLog>,
         val medicalRecords: List<MedicalRecord>,
+        val medicalLabValues: List<MedicalLabValue>,
         val trackers: List<HealthTracker>,
         val customEntries: List<CustomTrackerEntry>
     )
@@ -161,6 +181,7 @@ class DogHistoryViewModel(
                         coughLogs = emptyList(),
                         growthPhotos = emptyList(),
                         medicalRecords = emptyList(),
+                        medicalLabValues = emptyList(),
                         trackers = emptyList(),
                         customEntries = emptyList()
                     )
@@ -172,6 +193,7 @@ class DogHistoryViewModel(
                     repository.observeCoughLogs(dogId),
                     repository.observeGrowthPhotos(dogId),
                     repository.observeMedicalRecords(dogId),
+                    repository.observeMedicalLabValues(dogId),
                     repository.observeTrackersForDog(dogId),
                     repository.observeCustomTrackerEntries(dogId)
                 ) { values ->
@@ -182,8 +204,9 @@ class DogHistoryViewModel(
                         coughLogs = values[2] as List<CoughLog>,
                         growthPhotos = values[3] as List<GrowthPhotoLog>,
                         medicalRecords = values[4] as List<MedicalRecord>,
-                        trackers = values[5] as List<HealthTracker>,
-                        customEntries = values[6] as List<CustomTrackerEntry>
+                        medicalLabValues = values[5] as List<MedicalLabValue>,
+                        trackers = values[6] as List<HealthTracker>,
+                        customEntries = values[7] as List<CustomTrackerEntry>
                     )
                 }
             }
@@ -210,11 +233,17 @@ class DogHistoryViewModel(
         // Only keep tracker filter if it belongs to the currently selected dog
         val activeTrackerFilter = requestedTrackerId?.let { trackerById[it] }
 
+        val labsByRecordId = bundle.medicalLabValues
+            .filter { it.medicalRecordId != null }
+            .groupBy { it.medicalRecordId!! }
+
         val merged = buildList<TimelineEvent> {
             bundle.bathroomLogs.forEach { add(TimelineEvent.Bathroom(it)) }
             bundle.coughLogs.forEach { add(TimelineEvent.Cough(it)) }
             bundle.growthPhotos.forEach { add(TimelineEvent.GrowthPhoto(it)) }
-            bundle.medicalRecords.forEach { add(TimelineEvent.Medical(it)) }
+            bundle.medicalRecords.forEach { rec ->
+                add(TimelineEvent.Medical(rec, labsByRecordId[rec.id].orEmpty()))
+            }
             bundle.customEntries.forEach { entry ->
                 val tracker = trackerById[entry.trackerId]
                 val effectiveType = when {
@@ -268,6 +297,9 @@ class DogHistoryViewModel(
             reminderConfigs[dogId] ?: GrowthReminderConfig.defaultForDog(dogId)
         }
 
+        val labSeries = buildLabMetricSeries(bundle.medicalLabValues)
+        val xrayItems = buildXrayTimelineItems(bundle.medicalRecords)
+
         DogHistoryUiState(
             dogs = dogs,
             selectedDog = bundle.dog,
@@ -277,6 +309,9 @@ class DogHistoryViewModel(
             coughLogs = bundle.coughLogs,
             growthPhotos = bundle.growthPhotos,
             medicalRecords = bundle.medicalRecords,
+            medicalLabValues = bundle.medicalLabValues,
+            labMetricSeries = labSeries,
+            xrayTimelineItems = xrayItems,
             symptomTrackers = symptomTrackers,
             customTrackers = customTrackers,
             customTrackerEntries = bundle.customEntries,
@@ -398,11 +433,23 @@ class DogHistoryViewModel(
         }
     }
 
+    fun saveMedicalRecordWithLabValues(
+        record: MedicalRecord,
+        labValues: List<MedicalLabValue>
+    ) {
+        viewModelScope.launch {
+            repository.saveMedicalRecordWithLabValues(record, labValues)
+        }
+    }
+
     fun deleteMedicalRecord(record: MedicalRecord) {
         viewModelScope.launch {
             repository.deleteMedicalRecord(record)
         }
     }
+
+    suspend fun loadDogSummarySnapshot(dogId: Long): DogSummarySnapshot? =
+        repository.loadDogSummarySnapshot(dogId)
 
     fun logCustomTrackerEntry(tracker: HealthTracker, valueText: String, notes: String) {
         viewModelScope.launch {

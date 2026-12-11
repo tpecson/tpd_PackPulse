@@ -5,6 +5,8 @@ import com.tapocdev.packpulse.data.ai.AiApiConfigStore
 import com.tapocdev.packpulse.data.ai.GeminiPrescriptionTranscriber
 import com.tapocdev.packpulse.data.ai.PrescriptionTranscriber
 import com.tapocdev.packpulse.data.local.PackPulseDatabase
+import com.tapocdev.packpulse.data.medical.GeminiMedicalRecordAiParser
+import com.tapocdev.packpulse.data.medical.MedicalRecordAiParser
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
 import com.tapocdev.packpulse.data.settings.AppSettingsStore
 import com.tapocdev.packpulse.reminders.GrowthReminderNotificationManager
@@ -64,6 +66,10 @@ class PackPulseApplication : Application() {
 
     val prescriptionTranscriber: PrescriptionTranscriber by lazy {
         GeminiPrescriptionTranscriber(aiApiConfigStore)
+    }
+
+    val medicalRecordAiParser: MedicalRecordAiParser by lazy {
+        GeminiMedicalRecordAiParser(aiApiConfigStore)
     }
 
     override fun onCreate() {

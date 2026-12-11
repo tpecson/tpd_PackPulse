@@ -33,23 +33,21 @@ fun DogProfileEditorDialog(
 ) {
     var name by rememberSaveable(dog.id) { mutableStateOf(dog.name) }
     var breed by rememberSaveable(dog.id) { mutableStateOf(dog.breed) }
-    var heightText by rememberSaveable(dog.id, unitSystem) {
-        mutableStateOf(
-            dog.heightCm?.let {
-                MeasurementUnitConverter.formatNumber(
-                    MeasurementUnitConverter.heightCmToDisplay(it, unitSystem)
-                )
-            }.orEmpty()
+    val initialHeightText = dog.heightCm?.let {
+        MeasurementUnitConverter.formatNumber(
+            MeasurementUnitConverter.heightCmToDisplay(it, unitSystem)
         )
+    }.orEmpty()
+    val initialWeightText = dog.weightKg?.let {
+        MeasurementUnitConverter.formatNumber(
+            MeasurementUnitConverter.weightKgToDisplay(it, unitSystem)
+        )
+    }.orEmpty()
+    var heightText by rememberSaveable(dog.id, unitSystem) {
+        mutableStateOf(initialHeightText)
     }
     var weightText by rememberSaveable(dog.id, unitSystem) {
-        mutableStateOf(
-            dog.weightKg?.let {
-                MeasurementUnitConverter.formatNumber(
-                    MeasurementUnitConverter.weightKgToDisplay(it, unitSystem)
-                )
-            }.orEmpty()
-        )
+        mutableStateOf(initialWeightText)
     }
     var notes by rememberSaveable(dog.id) { mutableStateOf(dog.notes) }
 
@@ -126,11 +124,19 @@ fun DogProfileEditorDialog(
             Button(
                 enabled = canSave,
                 onClick = {
-                    val canonicalHeightCm = parsedHeightDisplay?.let {
-                        MeasurementUnitConverter.displayHeightToCm(it, unitSystem)
+                    val canonicalHeightCm = if (heightText.trim() == initialHeightText.trim()) {
+                        dog.heightCm
+                    } else {
+                        parsedHeightDisplay?.let {
+                            MeasurementUnitConverter.displayHeightToCm(it, unitSystem)
+                        }
                     }
-                    val canonicalWeightKg = parsedWeightDisplay?.let {
-                        MeasurementUnitConverter.displayWeightToKg(it, unitSystem)
+                    val canonicalWeightKg = if (weightText.trim() == initialWeightText.trim()) {
+                        dog.weightKg
+                    } else {
+                        parsedWeightDisplay?.let {
+                            MeasurementUnitConverter.displayWeightToKg(it, unitSystem)
+                        }
                     }
                     onSave(
                         dog.copy(

@@ -7,11 +7,15 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -20,11 +24,20 @@ data class CameraCaptureTarget(
     val contentUri: Uri
 )
 
+data class ImportedMedicalFile(
+    val localPath: String,
+    val displayName: String,
+    val mimeType: String,
+    val originalUriString: String
+)
+
 object DogMediaStorage {
     private const val AVATAR_DIR = "dog_avatars"
     private const val GROWTH_PHOTOS_DIR = "growth_photos"
     private const val SYMPTOM_MEDIA_DIR = "symptom_media"
     private const val PRESCRIPTIONS_DIR = "prescriptions"
+    private const val MEDICAL_RECORDS_DIR = "medical_records"
+    private const val VET_EXPORTS_DIR = "vet_exports"
     private const val CAMERA_CACHE_DIR = "camera_captures"
     private const val MAX_AVATAR_DIMENSION_PX = 512
 
@@ -268,6 +281,204 @@ object DogMediaStorage {
     fun isVideoPath(path: String): Boolean {
         val lower = path.lowercase()
         return lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".mkv") || lower.endsWith(".webm")
+    }
+
+    fun isImagePathOrMime(path: String, mimeType: String = ""): Boolean {
+        val lowerMime = mimeType.lowercase()
+        if (lowerMime.startsWith("image/")) return true
+        val lowerPath = path.lowercase()
+        return lowerPath.endsWith(".jpg") ||
+            lowerPath.endsWith(".jpeg") ||
+            lowerPath.endsWith(".png") ||
+            lowerPath.endsWith(".webp") ||
+            lowerPath.endsWith(".bmp") ||
+            lowerPath.endsWith(".heic")
+    }
+
+    fun isPdfPathOrMime(path: String, mimeType: String = ""): Boolean {
+        return mimeType.equals("application/pdf", ignoreCase = true) ||
+            path.lowercase().endsWith(".pdf")
+    }
+
+    fun medicalRecordsDirectory(context: Context): File =
+        File(context.filesDir, MEDICAL_RECORDS_DIR).apply { mkdirs() }
+
+    fun vetExportsDirectory(context: Context): File =
+        File(context.filesDir, VET_EXPORTS_DIR).apply { mkdirs() }
+
+    fun getShareableUri(context: Context, file: File): Uri =
+        FileProvider.getUriForFile(context, fileProviderAuthority(context), file)
+
+    fun createVetSummaryExportFile(
+        context: Context,
+        dogName: String,
+        timestampEpochMs: Long = System.currentTimeMillis()
+    ): File {
+        val dir = vetExportsDirectory(context)
+        val safeDog = dogName
+            .trim()
+            .replace(Regex("[^A-Za-z0-9]+"), "_")
+            .trim('_')
+            .ifBlank { "Dog" }
+            .take(28)
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date(timestampEpochMs))
+        return File(dir, "PackPulse_VetSummary_${safeDog}_$stamp.pdf")
+    }
+
+    suspend fun saveMedicalDocumentFromUri(
+        context: Context,
+        dogId: Long,
+        sourceUri: Uri
+    ): ImportedMedicalFile? = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val rawDisplayName = queryDisplayName(resolver, sourceUri)
+            ?: sourceUri.lastPathSegment?.substringAfterLast('/')
+            ?: "medical_record"
+        val mimeType = resolver.getType(sourceUri)
+            ?: inferMimeTypeFromFileName(rawDisplayName)
+
+        val extension = inferExtension(rawDisplayName, mimeType)
+        val safeBase = rawDisplayName
+            .substringBeforeLast('.', rawDisplayName)
+            .replace(Regex("[^A-Za-z0-9._-]+"), "_")
+            .trim('_')
+            .ifBlank { "banfield_record" }
+            .take(40)
+
+        val dir = medicalRecordsDirectory(context)
+        val destination = File(dir, "med_${dogId}_${System.currentTimeMillis()}_${safeBase}.$extension")
+
+        try {
+            resolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(destination).use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return@withContext null
+
+            if (destination.length() <= 0L) {
+                destination.delete()
+                return@withContext null
+            }
+
+            ImportedMedicalFile(
+                localPath = destination.absolutePath,
+                displayName = rawDisplayName,
+                mimeType = mimeType,
+                originalUriString = sourceUri.toString()
+            )
+        } catch (_: Exception) {
+            destination.delete()
+            null
+        }
+    }
+
+    suspend fun saveXrayImageFromUri(
+        context: Context,
+        dogId: Long,
+        sourceUri: Uri
+    ): String? = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val mimeType = resolver.getType(sourceUri).orEmpty()
+        val ext = when {
+            mimeType.contains("png", ignoreCase = true) -> "png"
+            mimeType.contains("webp", ignoreCase = true) -> "webp"
+            else -> "jpg"
+        }
+        val dir = medicalRecordsDirectory(context)
+        val destination = File(dir, "xray_${dogId}_${System.currentTimeMillis()}.$ext")
+        try {
+            resolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(destination).use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return@withContext null
+            destination.absolutePath
+        } catch (_: Exception) {
+            destination.delete()
+            null
+        }
+    }
+
+    suspend fun saveXrayBitmap(
+        context: Context,
+        dogId: Long,
+        bitmap: Bitmap,
+        suffix: String = "xray"
+    ): String? = withContext(Dispatchers.IO) {
+        val dir = medicalRecordsDirectory(context)
+        val safeSuffix = suffix.replace(Regex("[^A-Za-z0-9_-]+"), "_").take(20)
+        val destination = File(dir, "xray_${dogId}_${System.currentTimeMillis()}_$safeSuffix.jpg")
+        try {
+            FileOutputStream(destination).use { output ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)
+            }
+            destination.absolutePath
+        } catch (_: Exception) {
+            destination.delete()
+            null
+        }
+    }
+
+    suspend fun saveXrayBytes(
+        context: Context,
+        dogId: Long,
+        bytes: ByteArray,
+        extension: String = "jpg",
+        suffix: String = "extracted"
+    ): String? = withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) return@withContext null
+        val dir = medicalRecordsDirectory(context)
+        val destination = File(dir, "xray_${dogId}_${System.currentTimeMillis()}_$suffix.$extension")
+        try {
+            FileOutputStream(destination).use { it.write(bytes) }
+            destination.absolutePath
+        } catch (_: Exception) {
+            destination.delete()
+            null
+        }
+    }
+
+    private fun queryDisplayName(resolver: android.content.ContentResolver, uri: Uri): String? {
+        return runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    fun inferMimeTypeFromFileName(fileName: String): String {
+        val lower = fileName.lowercase()
+        return when {
+            lower.endsWith(".pdf") -> "application/pdf"
+            lower.endsWith(".txt") -> "text/plain"
+            lower.endsWith(".csv") -> "text/csv"
+            lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html"
+            lower.endsWith(".rtf") -> "application/rtf"
+            lower.endsWith(".json") -> "application/json"
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".webp") -> "image/webp"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            else -> "application/octet-stream"
+        }
+    }
+
+    private fun inferExtension(displayName: String, mimeType: String): String {
+        val existing = displayName.substringAfterLast('.', "").lowercase()
+        if (existing.matches(Regex("[a-z0-9]{2,5}"))) {
+            return existing
+        }
+        return when {
+            mimeType.equals("application/pdf", ignoreCase = true) -> "pdf"
+            mimeType.contains("plain", ignoreCase = true) -> "txt"
+            mimeType.contains("csv", ignoreCase = true) -> "csv"
+            mimeType.contains("html", ignoreCase = true) -> "html"
+            mimeType.contains("rtf", ignoreCase = true) -> "rtf"
+            mimeType.contains("png", ignoreCase = true) -> "png"
+            mimeType.contains("webp", ignoreCase = true) -> "webp"
+            mimeType.startsWith("image/", ignoreCase = true) -> "jpg"
+            else -> "dat"
+        }
     }
 
     private fun copyFileToAppDir(
