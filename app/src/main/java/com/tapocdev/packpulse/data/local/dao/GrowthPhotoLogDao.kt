@@ -20,6 +20,9 @@ interface GrowthPhotoLogDao {
     @Query("SELECT * FROM growth_photo_logs WHERE dogId = :dogId ORDER BY timestampEpochMs DESC LIMIT 1")
     fun observeLatestForDog(dogId: Long): Flow<GrowthPhotoLog?>
 
+    @Query("SELECT * FROM growth_photo_logs WHERE dogId = :dogId ORDER BY timestampEpochMs DESC LIMIT 1")
+    suspend fun getLatestForDog(dogId: Long): GrowthPhotoLog?
+
     @Query("SELECT * FROM growth_photo_logs WHERE id = :id")
     suspend fun getById(id: Long): GrowthPhotoLog?
 

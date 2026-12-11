@@ -72,6 +72,9 @@ import com.tapocdev.packpulse.data.ai.PrescriptionTranscriptionResult
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
+import com.tapocdev.packpulse.data.settings.AppSettingsState
+import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
+import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.data.storage.DogMediaStorage
 import com.tapocdev.packpulse.ui.components.AvatarPresetBadge
 import com.tapocdev.packpulse.ui.components.DogAvatar
@@ -264,6 +267,9 @@ fun ProfilePictureSheet(
 @Composable
 fun MeasurementEntrySheet(
     dog: DogProfile,
+    unitSystem: UnitSystem = UnitSystem.METRIC,
+    measurementTypes: List<String> = AppSettingsState.defaultMeasurementTypes(),
+    initialMeasurementLabel: String = "",
     onDismiss: () -> Unit,
     onSave: (
         weightKg: Double?,
@@ -275,9 +281,30 @@ fun MeasurementEntrySheet(
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var weightText by rememberSaveable(dog.id) { mutableStateOf(dog.weightKg?.toString().orEmpty()) }
-    var heightText by rememberSaveable(dog.id) { mutableStateOf(dog.heightCm?.toString().orEmpty()) }
-    var customLabel by rememberSaveable(dog.id) { mutableStateOf("") }
+    val weightUnit = MeasurementUnitConverter.weightUnitLabel(unitSystem)
+    val lengthUnit = MeasurementUnitConverter.lengthUnitLabel(unitSystem)
+
+    var weightText by rememberSaveable(dog.id, unitSystem) {
+        mutableStateOf(
+            dog.weightKg?.let {
+                MeasurementUnitConverter.formatNumber(
+                    MeasurementUnitConverter.weightKgToDisplay(it, unitSystem)
+                )
+            }.orEmpty()
+        )
+    }
+    var heightText by rememberSaveable(dog.id, unitSystem) {
+        mutableStateOf(
+            dog.heightCm?.let {
+                MeasurementUnitConverter.formatNumber(
+                    MeasurementUnitConverter.heightCmToDisplay(it, unitSystem)
+                )
+            }.orEmpty()
+        )
+    }
+    var customLabel by rememberSaveable(dog.id, initialMeasurementLabel) {
+        mutableStateOf(initialMeasurementLabel)
+    }
     var customValue by rememberSaveable(dog.id) { mutableStateOf("") }
     var notes by rememberSaveable(dog.id) { mutableStateOf("") }
     var updateBaseline by rememberSaveable(dog.id) { mutableStateOf(true) }
@@ -315,7 +342,7 @@ fun MeasurementEntrySheet(
                 OutlinedTextField(
                     value = weightText,
                     onValueChange = { weightText = it },
-                    label = { Text("Weight (kg)") },
+                    label = { Text("Weight ($weightUnit)") },
                     singleLine = true,
                     isError = weightInvalid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -324,7 +351,7 @@ fun MeasurementEntrySheet(
                 OutlinedTextField(
                     value = heightText,
                     onValueChange = { heightText = it },
-                    label = { Text("Height (cm)") },
+                    label = { Text("Height ($lengthUnit)") },
                     singleLine = true,
                     isError = heightInvalid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -349,18 +376,21 @@ fun MeasurementEntrySheet(
             HorizontalDivider()
 
             Text(
-                text = "Custom Body / Growth Measurement",
+                text = "Body / Growth Measurement",
                 style = MaterialTheme.typography.titleSmall
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf("Facial growth diameter", "Chest girth", "Waist circumference", "Resting respiratory rate").forEach { preset ->
-                    AssistChip(
-                        onClick = { customLabel = preset },
-                        label = { Text(preset) }
-                    )
+            if (measurementTypes.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    measurementTypes.forEach { preset ->
+                        FilterChip(
+                            selected = customLabel.equals(preset, ignoreCase = true),
+                            onClick = { customLabel = preset },
+                            label = { Text(preset) }
+                        )
+                    }
                 }
             }
 
@@ -368,7 +398,7 @@ fun MeasurementEntrySheet(
                 value = customLabel,
                 onValueChange = { customLabel = it },
                 label = { Text("Measurement Label") },
-                placeholder = { Text("e.g., Facial growth diameter") },
+                placeholder = { Text("e.g., Back, Chest, Facial growth diameter") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -376,7 +406,7 @@ fun MeasurementEntrySheet(
                 value = customValue,
                 onValueChange = { customValue = it },
                 label = { Text("Value & Unit") },
-                placeholder = { Text("e.g., 8.0 mm") },
+                placeholder = { Text(if (unitSystem == UnitSystem.IMPERIAL) "e.g., 18.5 in" else "e.g., 47 cm") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -397,9 +427,15 @@ fun MeasurementEntrySheet(
                 Button(
                     enabled = canSave,
                     onClick = {
+                        val canonicalWeightKg = parsedWeight?.let {
+                            MeasurementUnitConverter.displayWeightToKg(it, unitSystem)
+                        }
+                        val canonicalHeightCm = parsedHeight?.let {
+                            MeasurementUnitConverter.displayHeightToCm(it, unitSystem)
+                        }
                         onSave(
-                            parsedWeight,
-                            parsedHeight,
+                            canonicalWeightKg,
+                            canonicalHeightCm,
                             customLabel,
                             customValue,
                             notes,

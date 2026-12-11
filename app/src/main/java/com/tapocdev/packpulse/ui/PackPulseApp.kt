@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,6 +47,7 @@ import com.tapocdev.packpulse.ui.sheets.MedicalRecordEditorSheet
 import com.tapocdev.packpulse.ui.sheets.MedicationEditorSheet
 import com.tapocdev.packpulse.ui.sheets.ProfilePictureSheet
 import com.tapocdev.packpulse.ui.sheets.QuickSymptomEntrySheet
+import com.tapocdev.packpulse.ui.sheets.SettingsSheet
 import com.tapocdev.packpulse.ui.sheets.SymptomTrackerSheet
 import com.tapocdev.packpulse.ui.theme.PackPulseTheme
 import com.tapocdev.packpulse.ui.viewmodel.DailyMedicationStatus
@@ -69,6 +71,7 @@ enum class PackPulseDestination(
 
 private enum class ActiveSheetType {
     NONE,
+    SETTINGS,
     QUICK_SYMPTOM_ENTRY,
     AVATAR,
     EDIT_PROFILE,
@@ -90,8 +93,10 @@ fun PackPulseApp(
     profileViewModel: DogProfileViewModel,
     historyViewModel: DogHistoryViewModel,
     prescriptionTranscriber: PrescriptionTranscriber? = null,
-    aiApiConfigStore: AiApiConfigStore? = null
+    aiApiConfigStore: AiApiConfigStore? = null,
+    onOpenExactAlarmSettings: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
     val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
     val historyState by historyViewModel.uiState.collectAsStateWithLifecycle()
@@ -105,11 +110,22 @@ fun PackPulseApp(
     var activeSheet by rememberSaveable { mutableStateOf(ActiveSheetType.NONE) }
     var sheetTargetDogId by rememberSaveable { mutableStateOf<Long?>(null) }
     var sheetTargetEntityId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var sheetMeasurementLabel by rememberSaveable { mutableStateOf("") }
 
     fun dismissSheet() {
         activeSheet = ActiveSheetType.NONE
         sheetTargetDogId = null
         sheetTargetEntityId = null
+        sheetMeasurementLabel = ""
+    }
+
+    fun launchGrowthPhotoCamera(dog: DogProfile) {
+        context.startActivity(
+            GrowthPhotoCaptureActivity.createIntent(
+                context = context,
+                dogId = dog.id
+            )
+        )
     }
 
     PackPulseShell(
@@ -125,10 +141,25 @@ fun PackPulseApp(
         profileState = profileState,
         historyState = historyState,
         onSelectDog = { dogId -> todayViewModel.selectDog(dogId) },
+        onOpenSettingsClick = {
+            activeSheet = ActiveSheetType.SETTINGS
+        },
         onOpenQuickEntry = { dog, trackerId ->
-            sheetTargetDogId = dog.id
-            sheetTargetEntityId = trackerId
-            activeSheet = ActiveSheetType.QUICK_SYMPTOM_ENTRY
+            val matchedTracker = trackerId?.let { id ->
+                todayState.symptomTrackers.find { it.id == id }
+                    ?: profileState.symptomTrackers.find { it.id == id }
+            }
+            if (matchedTracker?.builtInKey == HealthTracker.BUILTIN_FACIAL_GROWTH) {
+                launchGrowthPhotoCamera(dog)
+            } else {
+                sheetTargetDogId = dog.id
+                sheetTargetEntityId = trackerId
+                activeSheet = ActiveSheetType.QUICK_SYMPTOM_ENTRY
+            }
+        },
+        onOpenGrowthGallery = {
+            historyViewModel.selectCategory(HistoryCategory.GROWTH_PHOTOS)
+            currentDestination = PackPulseDestination.HISTORY
         },
         onGiveMedicationDose = todayViewModel::markMedicationDoseGiven,
         onUndoMedicationDose = todayViewModel::undoLastMedicationDoseToday,
@@ -140,8 +171,9 @@ fun PackPulseApp(
             sheetTargetDogId = dog.id
             activeSheet = ActiveSheetType.EDIT_PROFILE
         },
-        onAddMeasurementClick = { dog ->
+        onAddMeasurementClick = { dog, presetLabel ->
             sheetTargetDogId = dog.id
+            sheetMeasurementLabel = presetLabel.orEmpty()
             activeSheet = ActiveSheetType.ADD_MEASUREMENT
         },
         onDeleteMeasurement = profileViewModel::deleteMeasurement,
@@ -166,14 +198,22 @@ fun PackPulseApp(
             sheetTargetEntityId = tracker.id
             activeSheet = ActiveSheetType.SYMPTOM_TRACKER
         },
+        onRemoveSymptomTracker = profileViewModel::deleteTracker,
         onLogSymptomTrackerClick = { tracker ->
-            sheetTargetDogId = tracker.dogId
-            sheetTargetEntityId = tracker.id
-            activeSheet = when (tracker.builtInKey) {
-                HealthTracker.BUILTIN_URINATION -> ActiveSheetType.LOG_BATHROOM
-                HealthTracker.BUILTIN_COUGH -> ActiveSheetType.LOG_COUGH
-                HealthTracker.BUILTIN_FACIAL_GROWTH -> ActiveSheetType.ADD_GROWTH_PHOTO
-                else -> ActiveSheetType.LOG_CUSTOM_TRACKER
+            if (tracker.builtInKey == HealthTracker.BUILTIN_FACIAL_GROWTH) {
+                val dog = profileState.dogs.find { it.id == tracker.dogId }
+                    ?: todayState.dogs.find { it.id == tracker.dogId }
+                if (dog != null) {
+                    launchGrowthPhotoCamera(dog)
+                }
+            } else {
+                sheetTargetDogId = tracker.dogId
+                sheetTargetEntityId = tracker.id
+                activeSheet = when (tracker.builtInKey) {
+                    HealthTracker.BUILTIN_URINATION -> ActiveSheetType.LOG_BATHROOM
+                    HealthTracker.BUILTIN_COUGH -> ActiveSheetType.LOG_COUGH
+                    else -> ActiveSheetType.LOG_CUSTOM_TRACKER
+                }
             }
         },
         onToggleTracker = profileViewModel::toggleTracker,
@@ -204,11 +244,12 @@ fun PackPulseApp(
             activeSheet = ActiveSheetType.LOG_COUGH
         },
         onDeleteCoughLog = historyViewModel::deleteCoughLog,
-        onAddGrowthPhotoClick = { dog ->
-            sheetTargetDogId = dog.id
-            activeSheet = ActiveSheetType.ADD_GROWTH_PHOTO
-        },
+        onAddGrowthPhotoClick = { dog -> launchGrowthPhotoCamera(dog) },
+        onUpdateGrowthPhotoNotes = historyViewModel::updateGrowthPhotoNotes,
         onDeleteGrowthPhoto = historyViewModel::deleteGrowthPhotoLog,
+        onScheduleGrowthReminder = historyViewModel::scheduleGrowthReminder,
+        onDisableGrowthReminder = historyViewModel::disableGrowthReminder,
+        onOpenExactAlarmSettings = onOpenExactAlarmSettings,
         onAddMedicalRecordClick = { dog ->
             sheetTargetDogId = dog.id
             sheetTargetEntityId = null
@@ -223,6 +264,24 @@ fun PackPulseApp(
         onDeleteCustomTrackerEntry = historyViewModel::deleteCustomTrackerEntry
     )
 
+    if (activeSheet == ActiveSheetType.SETTINGS) {
+        SettingsSheet(
+            unitSystem = profileState.unitSystem,
+            allDogs = profileState.allDogsIncludingArchived,
+            selectedDog = profileState.selectedDog ?: todayState.selectedDog,
+            globalSymptomTemplates = profileState.availableSymptomTemplates,
+            measurementTypes = profileState.measurementTypes,
+            onSelectUnitSystem = profileViewModel::setUnitSystem,
+            onCreateDog = profileViewModel::saveDogProfile,
+            onSetDogArchived = profileViewModel::setDogArchived,
+            onAddGlobalSymptomTracker = profileViewModel::addGlobalSymptomTracker,
+            onRemoveGlobalSymptomTracker = profileViewModel::removeGlobalSymptomTracker,
+            onAddMeasurementType = profileViewModel::addMeasurementType,
+            onRemoveMeasurementType = profileViewModel::removeMeasurementType,
+            onDismiss = ::dismissSheet
+        )
+    }
+
     val targetDog = profileState.dogs.find { it.id == sheetTargetDogId }
         ?: todayState.dogs.find { it.id == sheetTargetDogId }
         ?: profileState.selectedDog
@@ -230,7 +289,8 @@ fun PackPulseApp(
 
     if (targetDog != null) {
         when (activeSheet) {
-            ActiveSheetType.NONE -> Unit
+            ActiveSheetType.NONE,
+            ActiveSheetType.SETTINGS -> Unit
 
             ActiveSheetType.QUICK_SYMPTOM_ENTRY -> {
                 QuickSymptomEntrySheet(
@@ -249,6 +309,10 @@ fun PackPulseApp(
                     onLogGrowthPhoto = { path, notes ->
                         todayViewModel.addGrowthPhotoLog(targetDog.id, path, notes)
                         dismissSheet()
+                    },
+                    onOpenGrowthPhotoCamera = {
+                        dismissSheet()
+                        launchGrowthPhotoCamera(targetDog)
                     },
                     onLogCustomSymptom = { tracker, valueText, notes ->
                         todayViewModel.logSymptomTrackerEntry(tracker, valueText, notes)
@@ -275,6 +339,7 @@ fun PackPulseApp(
             ActiveSheetType.EDIT_PROFILE -> {
                 DogProfileEditorDialog(
                     dog = targetDog,
+                    unitSystem = profileState.unitSystem,
                     onDismiss = ::dismissSheet,
                     onSave = { updated ->
                         profileViewModel.saveDogProfile(updated)
@@ -286,6 +351,9 @@ fun PackPulseApp(
             ActiveSheetType.ADD_MEASUREMENT -> {
                 MeasurementEntrySheet(
                     dog = targetDog,
+                    unitSystem = profileState.unitSystem,
+                    measurementTypes = profileState.measurementTypes,
+                    initialMeasurementLabel = sheetMeasurementLabel,
                     onDismiss = ::dismissSheet,
                     onSave = { weight, height, label, value, notes, updateBaseline ->
                         profileViewModel.logMeasurement(
@@ -468,18 +536,21 @@ fun PackPulseShell(
     profileState: DogProfileUiState,
     historyState: DogHistoryUiState,
     onSelectDog: (Long) -> Unit,
+    onOpenSettingsClick: () -> Unit,
     onOpenQuickEntry: (DogProfile, Long?) -> Unit,
+    onOpenGrowthGallery: () -> Unit,
     onGiveMedicationDose: (MedicationSchedule) -> Unit,
     onUndoMedicationDose: (MedicationSchedule) -> Unit,
     onChangeAvatarClick: (DogProfile) -> Unit,
     onEditProfileClick: (DogProfile) -> Unit,
-    onAddMeasurementClick: (DogProfile) -> Unit,
+    onAddMeasurementClick: (DogProfile, String?) -> Unit,
     onDeleteMeasurement: (MeasurementLog) -> Unit,
     onAddMedicationClick: (DogProfile) -> Unit,
     onEditMedicationClick: (MedicationSchedule) -> Unit,
     onToggleMedication: (MedicationSchedule) -> Unit,
     onAddSymptomTrackerClick: (DogProfile) -> Unit,
     onEditSymptomTrackerClick: (HealthTracker) -> Unit,
+    onRemoveSymptomTracker: (HealthTracker) -> Unit,
     onLogSymptomTrackerClick: (HealthTracker) -> Unit,
     onToggleTracker: (HealthTracker) -> Unit,
     onAddCustomTrackerClick: (DogProfile) -> Unit,
@@ -492,7 +563,11 @@ fun PackPulseShell(
     onAddCoughLogClick: (DogProfile) -> Unit,
     onDeleteCoughLog: (CoughLog) -> Unit,
     onAddGrowthPhotoClick: (DogProfile) -> Unit,
+    onUpdateGrowthPhotoNotes: (GrowthPhotoLog, String) -> Unit,
     onDeleteGrowthPhoto: (GrowthPhotoLog) -> Unit,
+    onScheduleGrowthReminder: (dogId: Long, intervalDays: Int, hourOfDay: Int, minute: Int) -> Unit,
+    onDisableGrowthReminder: (dogId: Long) -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: (DogProfile) -> Unit,
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
@@ -521,6 +596,8 @@ fun PackPulseShell(
                 isWideScreen = isWideScreen,
                 onSelectDog = onSelectDog,
                 onOpenQuickEntry = onOpenQuickEntry,
+                onTakeGrowthPhotoClick = onAddGrowthPhotoClick,
+                onOpenGrowthGallery = onOpenGrowthGallery,
                 onGiveMedicationDose = onGiveMedicationDose,
                 onUndoMedicationDose = onUndoMedicationDose,
                 onAddMedicationClick = onAddMedicationClick,
@@ -529,7 +606,8 @@ fun PackPulseShell(
                 onDeleteCoughLog = onDeleteCoughLog,
                 onDeleteGrowthPhoto = onDeleteGrowthPhoto,
                 onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry,
-                onOpenFullHistory = { onSelectDestination(PackPulseDestination.HISTORY) }
+                onOpenFullHistory = { onSelectDestination(PackPulseDestination.HISTORY) },
+                onOpenSettingsClick = onOpenSettingsClick
             )
 
             PackPulseDestination.HISTORY -> DogHistoryScreen(
@@ -543,19 +621,26 @@ fun PackPulseShell(
                 onAddCoughLogClick = onAddCoughLogClick,
                 onDeleteCoughLog = onDeleteCoughLog,
                 onAddGrowthPhotoClick = onAddGrowthPhotoClick,
+                onUpdateGrowthPhotoNotes = onUpdateGrowthPhotoNotes,
                 onDeleteGrowthPhoto = onDeleteGrowthPhoto,
+                onScheduleGrowthReminder = onScheduleGrowthReminder,
+                onDisableGrowthReminder = onDisableGrowthReminder,
+                onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                 onAddMedicalRecordClick = onAddMedicalRecordClick,
                 onEditMedicalRecordClick = onEditMedicalRecordClick,
                 onDeleteMedicalRecord = onDeleteMedicalRecord,
                 onLogCustomTrackerClick = onLogCustomTrackerClick,
                 onAddCustomTrackerClick = onAddCustomTrackerClick,
-                onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry
+                onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry,
+                onOpenSettingsClick = onOpenSettingsClick,
+                unitSystem = profileState.unitSystem
             )
 
             PackPulseDestination.PROFILES -> DogProfileScreen(
                 uiState = profileState,
                 isWideScreen = isWideScreen,
                 onSelectDog = onSelectDog,
+                onOpenSettingsClick = onOpenSettingsClick,
                 onChangeAvatarClick = onChangeAvatarClick,
                 onEditProfileClick = onEditProfileClick,
                 onAddMeasurementClick = onAddMeasurementClick,
@@ -565,6 +650,7 @@ fun PackPulseShell(
                 onToggleMedication = onToggleMedication,
                 onAddSymptomTrackerClick = onAddSymptomTrackerClick,
                 onEditSymptomTrackerClick = onEditSymptomTrackerClick,
+                onRemoveSymptomTracker = onRemoveSymptomTracker,
                 onLogSymptomTrackerClick = onLogSymptomTrackerClick,
                 onToggleTracker = onToggleTracker,
                 onAddCustomTrackerClick = onAddCustomTrackerClick,
@@ -644,18 +730,21 @@ private fun PackPulseTodayPreview() {
             profileState = previewProfile,
             historyState = previewHistory,
             onSelectDog = {},
+            onOpenSettingsClick = {},
             onOpenQuickEntry = { _, _ -> },
+            onOpenGrowthGallery = {},
             onGiveMedicationDose = {},
             onUndoMedicationDose = {},
             onChangeAvatarClick = {},
             onEditProfileClick = {},
-            onAddMeasurementClick = {},
+            onAddMeasurementClick = { _, _ -> },
             onDeleteMeasurement = {},
             onAddMedicationClick = {},
             onEditMedicationClick = {},
             onToggleMedication = {},
             onAddSymptomTrackerClick = {},
             onEditSymptomTrackerClick = {},
+            onRemoveSymptomTracker = {},
             onLogSymptomTrackerClick = {},
             onToggleTracker = {},
             onAddCustomTrackerClick = {},
@@ -668,7 +757,11 @@ private fun PackPulseTodayPreview() {
             onAddCoughLogClick = {},
             onDeleteCoughLog = {},
             onAddGrowthPhotoClick = {},
+            onUpdateGrowthPhotoNotes = { _, _ -> },
             onDeleteGrowthPhoto = {},
+            onScheduleGrowthReminder = { _, _, _, _ -> },
+            onDisableGrowthReminder = {},
+            onOpenExactAlarmSettings = {},
             onAddMedicalRecordClick = {},
             onEditMedicalRecordClick = {},
             onDeleteMedicalRecord = {},

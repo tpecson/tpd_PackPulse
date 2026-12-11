@@ -11,6 +11,8 @@ import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
+import com.tapocdev.packpulse.reminders.GrowthReminderConfig
+import com.tapocdev.packpulse.reminders.GrowthReminderScheduler
 import com.tapocdev.packpulse.ui.components.dayStartEpochMs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -86,12 +88,18 @@ data class DogHistoryUiState(
     val allChronologicalEvents: List<TimelineEvent> = emptyList(),
     val filteredTimelineEvents: List<TimelineEvent> = emptyList(),
     val timelineByDay: List<TimelineDayGroup> = emptyList(),
+    val growthReminderConfig: GrowthReminderConfig? = null,
+    val canScheduleExactAlarms: Boolean = true,
     val isLoading: Boolean = true
 ) {
     val selectedSymptomTracker: HealthTracker?
         get() = selectedSymptomTrackerId?.let { id ->
             symptomTrackers.find { it.id == id } ?: customTrackers.find { it.id == id }
         }
+
+    val isGrowthPhotoView: Boolean
+        get() = selectedCategory == HistoryCategory.GROWTH_PHOTOS ||
+            selectedSymptomTracker?.builtInKey == HealthTracker.BUILTIN_FACIAL_GROWTH
 
     fun countFor(category: HistoryCategory): Int = when (category) {
         HistoryCategory.ALL -> allChronologicalEvents.size
@@ -113,7 +121,8 @@ data class DogHistoryUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class DogHistoryViewModel(
     private val repository: PackPulseRepository,
-    private val selectedDogStore: SelectedDogStore
+    private val selectedDogStore: SelectedDogStore,
+    private val reminderScheduler: GrowthReminderScheduler? = null
 ) : ViewModel() {
 
     private val _selectedCategory = MutableStateFlow(HistoryCategory.ALL)
@@ -180,12 +189,16 @@ class DogHistoryViewModel(
             }
         }
 
+    private val reminderConfigsFlow: Flow<Map<Long, GrowthReminderConfig>> =
+        reminderScheduler?.settingsStore?.configs ?: flowOf(emptyMap())
+
     val uiState: StateFlow<DogHistoryUiState> = combine(
         dogsFlow,
         historyBundleFlow,
         _selectedCategory,
-        _selectedSymptomTrackerId
-    ) { dogs, bundle, category, requestedTrackerId ->
+        _selectedSymptomTrackerId,
+        reminderConfigsFlow
+    ) { dogs, bundle, category, requestedTrackerId, reminderConfigs ->
         val trackerById = bundle.trackers.associateBy { it.id }
         val symptomTrackers = bundle.trackers.filter {
             it.trackerCategory == HealthTracker.CATEGORY_SYMPTOM
@@ -251,6 +264,10 @@ class DogHistoryViewModel(
                 )
             }
 
+        val reminderConfig = bundle.dog?.id?.let { dogId ->
+            reminderConfigs[dogId] ?: GrowthReminderConfig.defaultForDog(dogId)
+        }
+
         DogHistoryUiState(
             dogs = dogs,
             selectedDog = bundle.dog,
@@ -266,6 +283,8 @@ class DogHistoryViewModel(
             allChronologicalEvents = merged,
             filteredTimelineEvents = filtered,
             timelineByDay = groupedByDay,
+            growthReminderConfig = reminderConfig,
+            canScheduleExactAlarms = reminderScheduler?.canScheduleExactAlarms() ?: true,
             isLoading = false
         )
     }.stateIn(
@@ -343,10 +362,30 @@ class DogHistoryViewModel(
         }
     }
 
+    fun updateGrowthPhotoNotes(log: GrowthPhotoLog, notes: String) {
+        viewModelScope.launch {
+            repository.updateGrowthPhoto(log.copy(notes = notes.trim()))
+        }
+    }
+
     fun deleteGrowthPhotoLog(log: GrowthPhotoLog) {
         viewModelScope.launch {
             repository.deleteGrowthPhoto(log)
         }
+    }
+
+    fun scheduleGrowthReminder(dogId: Long, intervalDays: Int, hourOfDay: Int, minute: Int) {
+        val scheduler = reminderScheduler ?: return
+        scheduler.scheduleReminder(
+            dogId = dogId,
+            intervalDays = intervalDays,
+            hourOfDay = hourOfDay,
+            minute = minute
+        )
+    }
+
+    fun disableGrowthReminder(dogId: Long) {
+        reminderScheduler?.cancelReminder(dogId)
     }
 
     fun saveMedicalRecord(record: MedicalRecord) {
@@ -388,12 +427,17 @@ class DogHistoryViewModel(
 
     class Factory(
         private val repository: PackPulseRepository,
-        private val selectedDogStore: SelectedDogStore
+        private val selectedDogStore: SelectedDogStore,
+        private val reminderScheduler: GrowthReminderScheduler? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(DogHistoryViewModel::class.java)) {
-                return DogHistoryViewModel(repository, selectedDogStore) as T
+                return DogHistoryViewModel(
+                    repository = repository,
+                    selectedDogStore = selectedDogStore,
+                    reminderScheduler = reminderScheduler
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

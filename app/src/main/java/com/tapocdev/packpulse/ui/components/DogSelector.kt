@@ -33,13 +33,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tapocdev.packpulse.data.local.entity.DogProfile
+import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
+import com.tapocdev.packpulse.data.settings.UnitSystem
 
 @Composable
 fun CompactDogSelectorStrip(
     dogs: List<DogProfile>,
     selectedDogId: Long?,
     onSelectDog: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unitSystem: UnitSystem = UnitSystem.METRIC
 ) {
     val rowState = rememberLazyListState()
     LazyRow(
@@ -79,7 +82,9 @@ fun CompactDogSelectorStrip(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = dog.weightKg?.let { "$it kg" } ?: dog.breed.ifBlank { "Profile" },
+                            text = dog.weightKg?.let {
+                                MeasurementUnitConverter.formatWeight(it, unitSystem)
+                            } ?: dog.breed.ifBlank { "Profile" },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -100,7 +105,8 @@ fun ExpandedDogSelectorPane(
     activeTrackerCountByDog: Map<Long, Int>,
     onSelectDog: (Long) -> Unit,
     onEditDog: (DogProfile) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unitSystem: UnitSystem = UnitSystem.METRIC
 ) {
     val listState = rememberLazyListState()
     Surface(
@@ -185,11 +191,11 @@ fun ExpandedDogSelectorPane(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                text = "Wt: ${dog.weightKg?.let { "$it kg" } ?: "--"}",
+                                text = "Wt: ${dog.weightKg?.let { MeasurementUnitConverter.formatWeight(it, unitSystem) } ?: "--"}",
                                 style = MaterialTheme.typography.labelMedium
                             )
                             Text(
-                                text = "Ht: ${dog.heightCm?.let { "$it cm" } ?: "--"}",
+                                text = "Ht: ${dog.heightCm?.let { MeasurementUnitConverter.formatHeight(it, unitSystem) } ?: "--"}",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }

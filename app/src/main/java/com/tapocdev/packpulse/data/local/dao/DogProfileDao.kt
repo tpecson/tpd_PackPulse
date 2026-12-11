@@ -11,8 +11,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DogProfileDao {
-    @Query("SELECT * FROM dog_profiles ORDER BY id ASC")
+    @Query("SELECT * FROM dog_profiles WHERE archived = 0 ORDER BY id ASC")
     fun observeAll(): Flow<List<DogProfile>>
+
+    @Query("SELECT * FROM dog_profiles ORDER BY archived ASC, id ASC")
+    fun observeAllIncludingArchived(): Flow<List<DogProfile>>
 
     @Query("SELECT * FROM dog_profiles WHERE id = :dogId")
     fun observeById(dogId: Long): Flow<DogProfile?>
@@ -22,6 +25,9 @@ interface DogProfileDao {
 
     @Query("SELECT COUNT(*) FROM dog_profiles")
     suspend fun count(): Int
+
+    @Query("UPDATE dog_profiles SET archived = :archived WHERE id = :dogId")
+    suspend fun setArchived(dogId: Long, archived: Boolean)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(dog: DogProfile): Long

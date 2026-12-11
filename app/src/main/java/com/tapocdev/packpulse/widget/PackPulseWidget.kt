@@ -57,6 +57,7 @@ import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.ui.CoughQuickLogActivity
+import com.tapocdev.packpulse.ui.GrowthPhotoCaptureActivity
 import com.tapocdev.packpulse.ui.WidgetCameraLogActivity
 import com.tapocdev.packpulse.ui.WidgetNumericalLogActivity
 import com.tapocdev.packpulse.ui.theme.PackPulseDarkColorScheme
@@ -738,20 +739,24 @@ private fun ImageTrackerQuickAction(
     lastPhotoMs: Long?
 ) {
     val context = LocalContext.current
+    val launchIntent = if (tracker.builtInKey == HealthTracker.BUILTIN_FACIAL_GROWTH) {
+        GrowthPhotoCaptureActivity.createIntent(
+            context = context,
+            dogId = dogId
+        )
+    } else {
+        WidgetCameraLogActivity.createIntent(
+            context = context,
+            dogId = dogId,
+            trackerId = tracker.id
+        )
+    }
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(GlanceTheme.colors.primary)
             .cornerRadius(12.dp)
-            .clickable(
-                actionStartActivity(
-                    WidgetCameraLogActivity.createIntent(
-                        context = context,
-                        dogId = dogId,
-                        trackerId = tracker.id
-                    )
-                )
-            )
+            .clickable(actionStartActivity(launchIntent))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally

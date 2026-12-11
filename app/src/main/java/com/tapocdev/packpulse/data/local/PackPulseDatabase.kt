@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
         HealthTracker::class,
         CustomTrackerEntry::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class PackPulseDatabase : RoomDatabase() {
@@ -131,6 +131,12 @@ abstract class PackPulseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PackPulseDatabase? = null
 
@@ -147,7 +153,7 @@ abstract class PackPulseDatabase : RoomDatabase() {
                 PackPulseDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(
                     object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {

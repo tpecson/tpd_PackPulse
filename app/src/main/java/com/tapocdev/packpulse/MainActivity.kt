@@ -25,20 +25,36 @@ class MainActivity : ComponentActivity() {
         setContent {
             PackPulseTheme {
                 val todayViewModel: TodayViewModel = viewModel(
-                    factory = TodayViewModel.Factory(app.repository, app.selectedDogStore)
+                    factory = TodayViewModel.Factory(
+                        repository = app.repository,
+                        selectedDogStore = app.selectedDogStore,
+                        reminderSettingsStore = app.growthReminderSettingsStore
+                    )
                 )
                 val profileViewModel: DogProfileViewModel = viewModel(
-                    factory = DogProfileViewModel.Factory(app.repository, app.selectedDogStore)
+                    factory = DogProfileViewModel.Factory(
+                        repository = app.repository,
+                        selectedDogStore = app.selectedDogStore,
+                        appSettingsStore = app.appSettingsStore,
+                        reminderScheduler = app.growthReminderScheduler
+                    )
                 )
                 val historyViewModel: DogHistoryViewModel = viewModel(
-                    factory = DogHistoryViewModel.Factory(app.repository, app.selectedDogStore)
+                    factory = DogHistoryViewModel.Factory(
+                        repository = app.repository,
+                        selectedDogStore = app.selectedDogStore,
+                        reminderScheduler = app.growthReminderScheduler
+                    )
                 )
                 PackPulseApp(
                     todayViewModel = todayViewModel,
                     profileViewModel = profileViewModel,
                     historyViewModel = historyViewModel,
                     prescriptionTranscriber = app.prescriptionTranscriber,
-                    aiApiConfigStore = app.aiApiConfigStore
+                    aiApiConfigStore = app.aiApiConfigStore,
+                    onOpenExactAlarmSettings = {
+                        startActivity(app.growthReminderScheduler.createExactAlarmSettingsIntent())
+                    }
                 )
             }
         }

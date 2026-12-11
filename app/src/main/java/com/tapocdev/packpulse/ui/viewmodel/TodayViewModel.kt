@@ -12,6 +12,8 @@ import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MedicationDoseLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
+import com.tapocdev.packpulse.reminders.GrowthReminderConfig
+import com.tapocdev.packpulse.reminders.GrowthReminderSettingsStore
 import com.tapocdev.packpulse.ui.components.dayEndEpochMs
 import com.tapocdev.packpulse.ui.components.dayStartEpochMs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,18 +44,26 @@ data class TodayUiState(
     val dailyMedications: List<DailyMedicationStatus> = emptyList(),
     val symptomTrackers: List<HealthTracker> = emptyList(),
     val todaySymptomTimeline: List<TimelineEvent> = emptyList(),
+    val latestGrowthPhoto: GrowthPhotoLog? = null,
+    val growthPhotoCount: Int = 0,
+    val growthReminderConfig: GrowthReminderConfig? = null,
     val isLoading: Boolean = true
 ) {
     val totalDosesDueToday: Int get() = dailyMedications.sumOf { it.targetDoses }
     val totalDosesGivenToday: Int get() = dailyMedications.sumOf { it.givenCount.coerceAtMost(it.targetDoses) }
     val activeSymptomTrackers: List<HealthTracker> get() = symptomTrackers.filter { it.active }
+    val hasFacialGrowthFocus: Boolean
+        get() = activeSymptomTrackers.any { it.builtInKey == HealthTracker.BUILTIN_FACIAL_GROWTH } ||
+            growthPhotoCount > 0 ||
+            growthReminderConfig?.enabled == true
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(
     private val repository: PackPulseRepository,
     private val selectedDogStore: SelectedDogStore,
-    private val nowProvider: () -> Long = { System.currentTimeMillis() }
+    private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    private val reminderSettingsStore: GrowthReminderSettingsStore? = null
 ) : ViewModel() {
 
     private val _dayAnchorMs = MutableStateFlow(dayStartEpochMs(nowProvider()))
@@ -134,10 +144,14 @@ class TodayViewModel(
         }
     }
 
+    private val reminderConfigsFlow: Flow<Map<Long, GrowthReminderConfig>> =
+        reminderSettingsStore?.configs ?: flowOf(emptyMap())
+
     val uiState: StateFlow<TodayUiState> = combine(
         dogsFlow,
-        dogBundleFlow
-    ) { dogs, bundle ->
+        dogBundleFlow,
+        reminderConfigsFlow
+    ) { dogs, bundle, reminderConfigs ->
         val activeMeds = bundle.medications.filter { it.active }
         val dosesByMedId = bundle.todayDoseLogs.groupBy { it.medicationId }
         val dailyMedications = activeMeds.map { med ->
@@ -178,6 +192,11 @@ class TodayViewModel(
                 }
         }.sortedByDescending { it.timestampEpochMs }
 
+        val selectedDogId = bundle.dog?.id
+        val reminderConfig = selectedDogId?.let {
+            reminderConfigs[it] ?: GrowthReminderConfig.defaultForDog(it)
+        }
+
         TodayUiState(
             dogs = dogs,
             selectedDog = bundle.dog,
@@ -185,6 +204,9 @@ class TodayViewModel(
             dailyMedications = dailyMedications,
             symptomTrackers = symptomTrackers,
             todaySymptomTimeline = todayEvents,
+            latestGrowthPhoto = bundle.growthPhotos.maxByOrNull { it.timestampEpochMs },
+            growthPhotoCount = bundle.growthPhotos.size,
+            growthReminderConfig = reminderConfig,
             isLoading = false
         )
     }.stateIn(
@@ -313,12 +335,17 @@ class TodayViewModel(
 
     class Factory(
         private val repository: PackPulseRepository,
-        private val selectedDogStore: SelectedDogStore
+        private val selectedDogStore: SelectedDogStore,
+        private val reminderSettingsStore: GrowthReminderSettingsStore? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(TodayViewModel::class.java)) {
-                return TodayViewModel(repository, selectedDogStore) as T
+                return TodayViewModel(
+                    repository = repository,
+                    selectedDogStore = selectedDogStore,
+                    reminderSettingsStore = reminderSettingsStore
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

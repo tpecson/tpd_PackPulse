@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -111,6 +113,17 @@ object DogMediaStorage {
         }
     }
 
+    fun growthPhotosDirectory(context: Context): File =
+        File(context.filesDir, GROWTH_PHOTOS_DIR).apply { mkdirs() }
+
+    fun createTempGrowthCaptureFile(
+        context: Context,
+        dogId: Long
+    ): File {
+        val cacheDir = File(context.cacheDir, CAMERA_CACHE_DIR).apply { mkdirs() }
+        return File(cacheDir, "growth_capture_${dogId}_${System.currentTimeMillis()}.jpg")
+    }
+
     suspend fun saveGrowthPhotoFromFile(
         context: Context,
         dogId: Long,
@@ -124,6 +137,49 @@ object DogMediaStorage {
             sourceFile = sourceFile,
             deleteSourceAfterCopy = deleteSourceAfterCopy
         )
+    }
+
+    fun decodeOrientedBitmap(
+        path: String,
+        maxDimensionPx: Int = 1024
+    ): Bitmap? {
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        val decoded = decodeDownsampledBitmap(file, maxDimensionPx) ?: return null
+        val orientation = runCatching {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.preScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.preScale(-1f, 1f)
+            }
+            else -> return decoded
+        }
+
+        return try {
+            val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            if (rotated != decoded) {
+                decoded.recycle()
+            }
+            rotated
+        } catch (_: Exception) {
+            decoded
+        }
     }
 
     suspend fun saveSymptomMediaFromUri(

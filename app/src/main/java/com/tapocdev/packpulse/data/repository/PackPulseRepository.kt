@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 
 class PackPulseRepository(
     private val database: PackPulseDatabase,
+    private val onGrowthPhotoAdded: (dogId: Long, timestampEpochMs: Long) -> Unit = { _, _ -> },
     private val onDataChanged: () -> Unit = {}
 ) {
     private val dogProfileDao = database.dogProfileDao()
@@ -37,6 +38,9 @@ class PackPulseRepository(
     // Dogs
     fun observeDogs(): Flow<List<DogProfile>> = dogProfileDao.observeAll()
 
+    fun observeAllDogsIncludingArchived(): Flow<List<DogProfile>> =
+        dogProfileDao.observeAllIncludingArchived()
+
     fun observeDog(dogId: Long): Flow<DogProfile?> = dogProfileDao.observeById(dogId)
 
     suspend fun getDogById(dogId: Long): DogProfile? = dogProfileDao.getById(dogId)
@@ -45,6 +49,11 @@ class PackPulseRepository(
 
     suspend fun updateDog(dog: DogProfile) {
         dogProfileDao.update(dog)
+        onDataChanged()
+    }
+
+    suspend fun setDogArchived(dogId: Long, archived: Boolean) {
+        dogProfileDao.setArchived(dogId, archived)
         onDataChanged()
     }
 
@@ -216,11 +225,20 @@ class PackPulseRepository(
     fun observeGrowthPhotos(dogId: Long): Flow<List<GrowthPhotoLog>> =
         growthPhotoLogDao.observeForDog(dogId)
 
+    fun observeLatestGrowthPhoto(dogId: Long): Flow<GrowthPhotoLog?> =
+        growthPhotoLogDao.observeLatestForDog(dogId)
+
+    suspend fun getLatestGrowthPhoto(dogId: Long): GrowthPhotoLog? =
+        growthPhotoLogDao.getLatestForDog(dogId)
+
     fun observeRecentGrowthPhotos(limit: Int = 50): Flow<List<GrowthPhotoLog>> =
         growthPhotoLogDao.observeRecent(limit)
 
     suspend fun addGrowthPhoto(log: GrowthPhotoLog): Long =
-        growthPhotoLogDao.insert(log).also { onDataChanged() }
+        growthPhotoLogDao.insert(log).also {
+            onGrowthPhotoAdded(log.dogId, log.timestampEpochMs)
+            onDataChanged()
+        }
 
     suspend fun updateGrowthPhoto(log: GrowthPhotoLog) {
         growthPhotoLogDao.update(log)

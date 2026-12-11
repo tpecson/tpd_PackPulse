@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -64,6 +65,7 @@ import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.ui.components.DogAvatar
 import com.tapocdev.packpulse.ui.components.SymptomTimelineNodeRow
+import com.tapocdev.packpulse.ui.components.TodayFacialGrowthCard
 import com.tapocdev.packpulse.ui.viewmodel.DailyMedicationStatus
 import com.tapocdev.packpulse.ui.viewmodel.TodayUiState
 import java.text.DateFormat
@@ -76,6 +78,8 @@ fun TodayScreen(
     isWideScreen: Boolean,
     onSelectDog: (Long) -> Unit,
     onOpenQuickEntry: (DogProfile, Long?) -> Unit,
+    onTakeGrowthPhotoClick: (DogProfile) -> Unit,
+    onOpenGrowthGallery: () -> Unit,
     onGiveMedicationDose: (MedicationSchedule) -> Unit,
     onUndoMedicationDose: (MedicationSchedule) -> Unit,
     onAddMedicationClick: (DogProfile) -> Unit,
@@ -85,6 +89,7 @@ fun TodayScreen(
     onDeleteGrowthPhoto: (GrowthPhotoLog) -> Unit,
     onDeleteCustomTrackerEntry: (CustomTrackerEntry) -> Unit,
     onOpenFullHistory: () -> Unit,
+    onOpenSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val todayLabel = remember(uiState.dayStartEpochMs) {
@@ -107,6 +112,14 @@ fun TodayScreen(
                             text = todayLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenSettingsClick) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings"
                         )
                     }
                 }
@@ -142,7 +155,17 @@ fun TodayScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No dog profiles available.")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("No active dog profiles available.")
+                    Button(onClick = onOpenSettingsClick) {
+                        Icon(Icons.Default.Settings, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Open Settings")
+                    }
+                }
             }
             return@Scaffold
         }
@@ -180,6 +203,18 @@ fun TodayScreen(
                                     onOpenQuickEntry(selectedDog, trackerId)
                                 }
                             )
+                        }
+                        if (uiState.hasFacialGrowthFocus) {
+                            item(key = "facial_growth_wide") {
+                                TodayFacialGrowthCard(
+                                    dog = selectedDog,
+                                    latestPhoto = uiState.latestGrowthPhoto,
+                                    totalPhotos = uiState.growthPhotoCount,
+                                    reminderConfig = uiState.growthReminderConfig,
+                                    onTakeGrowthPhotoClick = { onTakeGrowthPhotoClick(selectedDog) },
+                                    onOpenGalleryClick = onOpenGrowthGallery
+                                )
+                            }
                         }
                         item(key = "meds_today_wide") {
                             MedicationsTodayCard(
@@ -229,6 +264,19 @@ fun TodayScreen(
                                 onOpenQuickEntry(selectedDog, trackerId)
                             }
                         )
+                    }
+
+                    if (uiState.hasFacialGrowthFocus) {
+                        item(key = "facial_growth_compact") {
+                            TodayFacialGrowthCard(
+                                dog = selectedDog,
+                                latestPhoto = uiState.latestGrowthPhoto,
+                                totalPhotos = uiState.growthPhotoCount,
+                                reminderConfig = uiState.growthReminderConfig,
+                                onTakeGrowthPhotoClick = { onTakeGrowthPhotoClick(selectedDog) },
+                                onOpenGalleryClick = onOpenGrowthGallery
+                            )
+                        }
                     }
 
                     item(key = "meds_today_compact") {

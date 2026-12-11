@@ -28,9 +28,11 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -61,8 +64,12 @@ import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
+import com.tapocdev.packpulse.data.settings.UnitSystem
+import com.tapocdev.packpulse.reminders.GrowthReminderConfig
 import com.tapocdev.packpulse.ui.components.CompactDogSelectorStrip
 import com.tapocdev.packpulse.ui.components.DogAvatar
+import com.tapocdev.packpulse.ui.components.GrowthPhotoComparisonGallery
+import com.tapocdev.packpulse.ui.components.GrowthReminderScheduleCard
 import com.tapocdev.packpulse.ui.components.SymptomTimelineNodeRow
 import com.tapocdev.packpulse.ui.components.TimelineDateSectionHeader
 import com.tapocdev.packpulse.ui.components.formatTimelineDayLabel
@@ -82,14 +89,20 @@ fun DogHistoryScreen(
     onAddCoughLogClick: (DogProfile) -> Unit,
     onDeleteCoughLog: (CoughLog) -> Unit,
     onAddGrowthPhotoClick: (DogProfile) -> Unit,
+    onUpdateGrowthPhotoNotes: (GrowthPhotoLog, String) -> Unit,
     onDeleteGrowthPhoto: (GrowthPhotoLog) -> Unit,
+    onScheduleGrowthReminder: (dogId: Long, intervalDays: Int, hourOfDay: Int, minute: Int) -> Unit,
+    onDisableGrowthReminder: (dogId: Long) -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: (DogProfile) -> Unit,
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
     onLogCustomTrackerClick: (HealthTracker) -> Unit,
     onAddCustomTrackerClick: (DogProfile) -> Unit,
     onDeleteCustomTrackerEntry: (CustomTrackerEntry) -> Unit,
-    modifier: Modifier = Modifier
+    onOpenSettingsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    unitSystem: UnitSystem = UnitSystem.METRIC
 ) {
     val activeFilterTitle = uiState.selectedSymptomTracker?.name ?: uiState.selectedCategory.label
 
@@ -108,6 +121,14 @@ fun DogHistoryScreen(
                             } ?: "Select a dog to inspect timeline",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenSettingsClick) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings"
                         )
                     }
                 }
@@ -135,7 +156,17 @@ fun DogHistoryScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No dog profiles found.")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("No active dog profiles found.")
+                    Button(onClick = onOpenSettingsClick) {
+                        Icon(Icons.Default.Settings, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Open Settings")
+                    }
+                }
             }
             return@Scaffold
         }
@@ -157,12 +188,19 @@ fun DogHistoryScreen(
                 HistoryTimelinePane(
                     uiState = uiState,
                     selectedDog = selectedDog,
+                    isWideScreen = true,
                     onAddBathroomLogClick = { onAddBathroomLogClick(selectedDog) },
                     onDeleteBathroomLog = onDeleteBathroomLog,
                     onAddCoughLogClick = { onAddCoughLogClick(selectedDog) },
                     onDeleteCoughLog = onDeleteCoughLog,
                     onAddGrowthPhotoClick = { onAddGrowthPhotoClick(selectedDog) },
+                    onUpdateGrowthPhotoNotes = onUpdateGrowthPhotoNotes,
                     onDeleteGrowthPhoto = onDeleteGrowthPhoto,
+                    onScheduleGrowthReminder = { days, hour, minute ->
+                        onScheduleGrowthReminder(selectedDog.id, days, hour, minute)
+                    },
+                    onDisableGrowthReminder = { onDisableGrowthReminder(selectedDog.id) },
+                    onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onAddMedicalRecordClick = { onAddMedicalRecordClick(selectedDog) },
                     onEditMedicalRecordClick = onEditMedicalRecordClick,
                     onDeleteMedicalRecord = onDeleteMedicalRecord,
@@ -183,7 +221,8 @@ fun DogHistoryScreen(
                 CompactDogSelectorStrip(
                     dogs = uiState.dogs,
                     selectedDogId = selectedDog.id,
-                    onSelectDog = onSelectDog
+                    onSelectDog = onSelectDog,
+                    unitSystem = unitSystem
                 )
                 CompactSymptomAndCategoryFilterRow(
                     uiState = uiState,
@@ -194,12 +233,19 @@ fun DogHistoryScreen(
                 HistoryTimelinePane(
                     uiState = uiState,
                     selectedDog = selectedDog,
+                    isWideScreen = false,
                     onAddBathroomLogClick = { onAddBathroomLogClick(selectedDog) },
                     onDeleteBathroomLog = onDeleteBathroomLog,
                     onAddCoughLogClick = { onAddCoughLogClick(selectedDog) },
                     onDeleteCoughLog = onDeleteCoughLog,
                     onAddGrowthPhotoClick = { onAddGrowthPhotoClick(selectedDog) },
+                    onUpdateGrowthPhotoNotes = onUpdateGrowthPhotoNotes,
                     onDeleteGrowthPhoto = onDeleteGrowthPhoto,
+                    onScheduleGrowthReminder = { days, hour, minute ->
+                        onScheduleGrowthReminder(selectedDog.id, days, hour, minute)
+                    },
+                    onDisableGrowthReminder = { onDisableGrowthReminder(selectedDog.id) },
+                    onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onAddMedicalRecordClick = { onAddMedicalRecordClick(selectedDog) },
                     onEditMedicalRecordClick = onEditMedicalRecordClick,
                     onDeleteMedicalRecord = onDeleteMedicalRecord,
@@ -421,12 +467,17 @@ private fun CompactSymptomAndCategoryFilterRow(
 private fun HistoryTimelinePane(
     uiState: DogHistoryUiState,
     selectedDog: DogProfile,
+    isWideScreen: Boolean,
     onAddBathroomLogClick: () -> Unit,
     onDeleteBathroomLog: (BathroomLog) -> Unit,
     onAddCoughLogClick: () -> Unit,
     onDeleteCoughLog: (CoughLog) -> Unit,
     onAddGrowthPhotoClick: () -> Unit,
+    onUpdateGrowthPhotoNotes: (GrowthPhotoLog, String) -> Unit,
     onDeleteGrowthPhoto: (GrowthPhotoLog) -> Unit,
+    onScheduleGrowthReminder: (intervalDays: Int, hourOfDay: Int, minute: Int) -> Unit,
+    onDisableGrowthReminder: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: () -> Unit,
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
@@ -438,80 +489,105 @@ private fun HistoryTimelinePane(
     val listState = rememberLazyListState()
     val customSymptomTrackers = uiState.symptomTrackers.filter { it.active && it.builtInKey == null }
     val activeSymptomFilter = uiState.selectedSymptomTracker
+    val isGrowthPhotoView = uiState.isGrowthPhotoView
 
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
     ) {
-        item(key = "quick_actions") {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        if (isGrowthPhotoView) {
+            item(key = "growth_reminder_card") {
+                GrowthReminderScheduleCard(
+                    dog = selectedDog,
+                    reminderConfig = uiState.growthReminderConfig
+                        ?: GrowthReminderConfig.defaultForDog(selectedDog.id),
+                    canScheduleExactAlarms = uiState.canScheduleExactAlarms,
+                    onTakeGrowthPhotoClick = onAddGrowthPhotoClick,
+                    onScheduleReminder = onScheduleGrowthReminder,
+                    onDisableReminder = onDisableGrowthReminder,
+                    onOpenExactAlarmSettings = onOpenExactAlarmSettings
+                )
+            }
+
+            item(key = "growth_comparison_gallery") {
+                GrowthPhotoComparisonGallery(
+                    dog = selectedDog,
+                    photos = uiState.growthPhotos,
+                    isWideScreen = isWideScreen,
+                    onTakeGrowthPhotoClick = onAddGrowthPhotoClick,
+                    onUpdatePhotoNotes = onUpdateGrowthPhotoNotes,
+                    onDeletePhoto = onDeleteGrowthPhoto
+                )
+            }
+        } else {
+            item(key = "quick_actions") {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp)
                 ) {
-                    Text(
-                        text = if (activeSymptomFilter != null) {
-                            "Log ${activeSymptomFilter.name} for ${selectedDog.name}"
-                        } else {
-                            "Quick Log for ${selectedDog.name}"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (activeSymptomFilter != null) {
-                            when (activeSymptomFilter.builtInKey) {
-                                HealthTracker.BUILTIN_URINATION -> QuickLogChip("Bathroom", onAddBathroomLogClick)
-                                HealthTracker.BUILTIN_COUGH -> QuickLogChip("Cough", onAddCoughLogClick)
-                                HealthTracker.BUILTIN_FACIAL_GROWTH -> QuickLogChip("Growth Photo", onAddGrowthPhotoClick)
-                                else -> QuickLogChip(activeSymptomFilter.name) {
-                                    onLogCustomTrackerClick(activeSymptomFilter)
+                        Text(
+                            text = if (activeSymptomFilter != null) {
+                                "Log ${activeSymptomFilter.name} for ${selectedDog.name}"
+                            } else {
+                                "Quick Log for ${selectedDog.name}"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (activeSymptomFilter != null) {
+                                when (activeSymptomFilter.builtInKey) {
+                                    HealthTracker.BUILTIN_URINATION -> QuickLogChip("Bathroom", onAddBathroomLogClick)
+                                    HealthTracker.BUILTIN_COUGH -> QuickLogChip("Cough", onAddCoughLogClick)
+                                    HealthTracker.BUILTIN_FACIAL_GROWTH -> QuickLogChip("Take Growth Photo", onAddGrowthPhotoClick)
+                                    else -> QuickLogChip(activeSymptomFilter.name) {
+                                        onLogCustomTrackerClick(activeSymptomFilter)
+                                    }
                                 }
-                            }
-                        } else {
-                            if (uiState.selectedCategory == HistoryCategory.ALL ||
-                                uiState.selectedCategory == HistoryCategory.BATHROOM
-                            ) {
-                                QuickLogChip("Bathroom", onAddBathroomLogClick)
-                            }
-                            if (uiState.selectedCategory == HistoryCategory.ALL ||
-                                uiState.selectedCategory == HistoryCategory.COUGH
-                            ) {
-                                QuickLogChip("Cough", onAddCoughLogClick)
-                            }
-                            if (uiState.selectedCategory == HistoryCategory.ALL ||
-                                uiState.selectedCategory == HistoryCategory.GROWTH_PHOTOS
-                            ) {
-                                QuickLogChip("Growth Photo", onAddGrowthPhotoClick)
-                            }
-                            if (uiState.selectedCategory == HistoryCategory.ALL ||
-                                uiState.selectedCategory == HistoryCategory.MEDICAL_RECORDS
-                            ) {
-                                QuickLogChip("Banfield Record", onAddMedicalRecordClick)
-                            }
-                            if (uiState.selectedCategory == HistoryCategory.ALL ||
-                                uiState.selectedCategory == HistoryCategory.CUSTOM_TRACKERS
-                            ) {
-                                customSymptomTrackers.forEach { tracker ->
-                                    QuickLogChip(tracker.name) { onLogCustomTrackerClick(tracker) }
+                            } else {
+                                if (uiState.selectedCategory == HistoryCategory.ALL ||
+                                    uiState.selectedCategory == HistoryCategory.BATHROOM
+                                ) {
+                                    QuickLogChip("Bathroom", onAddBathroomLogClick)
                                 }
-                                if (uiState.customTrackers.isEmpty() && customSymptomTrackers.isEmpty()) {
-                                    QuickLogChip("New Lab Tracker", onAddCustomTrackerClick)
-                                } else {
-                                    uiState.customTrackers.filter { it.active }.forEach { tracker ->
+                                if (uiState.selectedCategory == HistoryCategory.ALL ||
+                                    uiState.selectedCategory == HistoryCategory.COUGH
+                                ) {
+                                    QuickLogChip("Cough", onAddCoughLogClick)
+                                }
+                                if (uiState.selectedCategory == HistoryCategory.ALL) {
+                                    QuickLogChip("Take Growth Photo", onAddGrowthPhotoClick)
+                                }
+                                if (uiState.selectedCategory == HistoryCategory.ALL ||
+                                    uiState.selectedCategory == HistoryCategory.MEDICAL_RECORDS
+                                ) {
+                                    QuickLogChip("Banfield Record", onAddMedicalRecordClick)
+                                }
+                                if (uiState.selectedCategory == HistoryCategory.ALL ||
+                                    uiState.selectedCategory == HistoryCategory.CUSTOM_TRACKERS
+                                ) {
+                                    customSymptomTrackers.forEach { tracker ->
                                         QuickLogChip(tracker.name) { onLogCustomTrackerClick(tracker) }
+                                    }
+                                    if (uiState.customTrackers.isEmpty() && customSymptomTrackers.isEmpty()) {
+                                        QuickLogChip("New Lab Tracker", onAddCustomTrackerClick)
+                                    } else {
+                                        uiState.customTrackers.filter { it.active }.forEach { tracker ->
+                                            QuickLogChip(tracker.name) { onLogCustomTrackerClick(tracker) }
+                                        }
                                     }
                                 }
                             }
@@ -519,41 +595,41 @@ private fun HistoryTimelinePane(
                     }
                 }
             }
-        }
 
-        if (uiState.timelineByDay.isEmpty()) {
-            item(key = "empty_timeline") {
-                EmptyHistoryTimelineCard(
-                    message = if (activeSymptomFilter != null) {
-                        "No timeline entries logged yet for ${activeSymptomFilter.name}."
-                    } else {
-                        "No entries logged yet for ${selectedDog.name} in ${uiState.selectedCategory.label}."
-                    }
-                )
-            }
-        } else {
-            uiState.timelineByDay.forEach { dayGroup ->
-                item(key = "day_${dayGroup.dayStartEpochMs}") {
-                    TimelineDateSectionHeader(
-                        dateLabel = formatTimelineDayLabel(dayGroup.dayStartEpochMs),
-                        eventCount = dayGroup.events.size
+            if (uiState.timelineByDay.isEmpty()) {
+                item(key = "empty_timeline") {
+                    EmptyHistoryTimelineCard(
+                        message = if (activeSymptomFilter != null) {
+                            "No timeline entries logged yet for ${activeSymptomFilter.name}."
+                        } else {
+                            "No entries logged yet for ${selectedDog.name} in ${uiState.selectedCategory.label}."
+                        }
                     )
                 }
-                itemsIndexed(
-                    items = dayGroup.events,
-                    key = { _, event -> "hist_${event.uniqueKey}" }
-                ) { index, event ->
-                    SymptomTimelineNodeRow(
-                        event = event,
-                        isFirst = index == 0,
-                        isLast = index == dayGroup.events.lastIndex,
-                        onDeleteBathroomLog = onDeleteBathroomLog,
-                        onDeleteCoughLog = onDeleteCoughLog,
-                        onDeleteGrowthPhoto = onDeleteGrowthPhoto,
-                        onEditMedicalRecord = onEditMedicalRecordClick,
-                        onDeleteMedicalRecord = onDeleteMedicalRecord,
-                        onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry
-                    )
+            } else {
+                uiState.timelineByDay.forEach { dayGroup ->
+                    item(key = "day_${dayGroup.dayStartEpochMs}") {
+                        TimelineDateSectionHeader(
+                            dateLabel = formatTimelineDayLabel(dayGroup.dayStartEpochMs),
+                            eventCount = dayGroup.events.size
+                        )
+                    }
+                    itemsIndexed(
+                        items = dayGroup.events,
+                        key = { _, event -> "hist_${event.uniqueKey}" }
+                    ) { index, event ->
+                        SymptomTimelineNodeRow(
+                            event = event,
+                            isFirst = index == 0,
+                            isLast = index == dayGroup.events.lastIndex,
+                            onDeleteBathroomLog = onDeleteBathroomLog,
+                            onDeleteCoughLog = onDeleteCoughLog,
+                            onDeleteGrowthPhoto = onDeleteGrowthPhoto,
+                            onEditMedicalRecord = onEditMedicalRecordClick,
+                            onDeleteMedicalRecord = onDeleteMedicalRecord,
+                            onDeleteCustomTrackerEntry = onDeleteCustomTrackerEntry
+                        )
+                    }
                 }
             }
         }

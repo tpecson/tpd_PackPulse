@@ -5,4 +5,7 @@
     <string name="cough_logger_title">Quick Cough &amp; Fatigue Log</string>
     <string name="camera_logger_title">Quick Photo Log</string>
     <string name="numerical_logger_title">Quick Numerical Log</string>
+    <string name="growth_camera_title">Facial Growth Photo Capture</string>
+    <string name="growth_reminder_channel_name">Facial Growth Photo Reminders</string>
+    <string name="growth_reminder_channel_description">Scheduled recurring reminders to capture aligned comparison photos of facial growths.</string>
 </resources>

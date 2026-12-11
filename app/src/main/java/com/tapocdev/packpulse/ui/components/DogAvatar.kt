@@ -1,6 +1,5 @@
 package com.tapocdev.packpulse.ui.components
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tapocdev.packpulse.data.local.entity.DogProfile
-import java.io.File
+import com.tapocdev.packpulse.data.storage.DogMediaStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -54,24 +53,7 @@ fun rememberLocalImageBitmap(
 }
 
 private fun decodeLocalBitmap(path: String, maxDimensionPx: Int): ImageBitmap? {
-    val file = File(path)
-    if (!file.exists() || !file.isFile) return null
-    return try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        val width = bounds.outWidth
-        val height = bounds.outHeight
-        if (width <= 0 || height <= 0) return null
-
-        var sampleSize = 1
-        while (width / sampleSize > maxDimensionPx * 2 || height / sampleSize > maxDimensionPx * 2) {
-            sampleSize *= 2
-        }
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
-    } catch (_: Exception) {
-        null
-    }
+    return DogMediaStorage.decodeOrientedBitmap(path, maxDimensionPx)?.asImageBitmap()
 }
 
 fun avatarPresetIcon(preset: String): ImageVector = when (preset) {

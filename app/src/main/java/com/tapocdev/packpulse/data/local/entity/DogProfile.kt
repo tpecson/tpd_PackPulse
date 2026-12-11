@@ -15,7 +15,9 @@ data class DogProfile(
     val notes: String = "",
     val avatarPath: String? = null,
     @ColumnInfo(defaultValue = "'PAW'")
-    val avatarPreset: String = AVATAR_PAW
+    val avatarPreset: String = AVATAR_PAW,
+    @ColumnInfo(defaultValue = "0")
+    val archived: Boolean = false
 ) {
     companion object {
         const val AVATAR_PAW = "PAW"

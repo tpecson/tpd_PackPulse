@@ -26,8 +26,11 @@ import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,7 +51,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +65,8 @@ import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
+import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
+import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.ui.components.CompactDogSelectorStrip
 import com.tapocdev.packpulse.ui.components.DogAvatar
 import com.tapocdev.packpulse.ui.components.ExpandedDogSelectorPane
@@ -72,15 +80,17 @@ fun DogProfileScreen(
     uiState: DogProfileUiState,
     isWideScreen: Boolean,
     onSelectDog: (Long) -> Unit,
+    onOpenSettingsClick: () -> Unit,
     onChangeAvatarClick: (DogProfile) -> Unit,
     onEditProfileClick: (DogProfile) -> Unit,
-    onAddMeasurementClick: (DogProfile) -> Unit,
+    onAddMeasurementClick: (DogProfile, String?) -> Unit,
     onDeleteMeasurement: (MeasurementLog) -> Unit,
     onAddMedicationClick: (DogProfile) -> Unit,
     onEditMedicationClick: (MedicationSchedule) -> Unit,
     onToggleMedication: (MedicationSchedule) -> Unit,
     onAddSymptomTrackerClick: (DogProfile) -> Unit,
     onEditSymptomTrackerClick: (HealthTracker) -> Unit,
+    onRemoveSymptomTracker: (HealthTracker) -> Unit,
     onLogSymptomTrackerClick: (HealthTracker) -> Unit,
     onToggleTracker: (HealthTracker) -> Unit,
     onAddCustomTrackerClick: (DogProfile) -> Unit,
@@ -103,6 +113,14 @@ fun DogProfileScreen(
                             } ?: "Local-first multi-dog health hub",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenSettingsClick) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings"
                         )
                     }
                 }
@@ -130,7 +148,21 @@ fun DogProfileScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No dog profiles available yet.")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("No active dog profiles visible.")
+                    Button(onClick = onOpenSettingsClick) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Open Settings")
+                    }
+                }
             }
             return@Scaffold
         }
@@ -148,12 +180,15 @@ fun DogProfileScreen(
                     activeTrackerCountByDog = uiState.activeTrackerCountByDog,
                     onSelectDog = onSelectDog,
                     onEditDog = onEditProfileClick,
+                    unitSystem = uiState.unitSystem,
                     modifier = Modifier.width(308.dp)
                 )
                 VerticalDivider()
                 ProfileContentPane(
                     dog = selectedDog,
                     measurements = uiState.measurements,
+                    measurementTypes = uiState.measurementTypes,
+                    unitSystem = uiState.unitSystem,
                     medications = uiState.medications,
                     symptomTrackers = uiState.symptomTrackers,
                     customTrackers = uiState.customTrackers,
@@ -161,13 +196,14 @@ fun DogProfileScreen(
                     isWideLayout = true,
                     onChangeAvatarClick = { onChangeAvatarClick(selectedDog) },
                     onEditProfileClick = { onEditProfileClick(selectedDog) },
-                    onAddMeasurementClick = { onAddMeasurementClick(selectedDog) },
+                    onAddMeasurementClick = { presetLabel -> onAddMeasurementClick(selectedDog, presetLabel) },
                     onDeleteMeasurement = onDeleteMeasurement,
                     onAddMedicationClick = { onAddMedicationClick(selectedDog) },
                     onEditMedicationClick = onEditMedicationClick,
                     onToggleMedication = onToggleMedication,
                     onAddSymptomTrackerClick = { onAddSymptomTrackerClick(selectedDog) },
                     onEditSymptomTrackerClick = onEditSymptomTrackerClick,
+                    onRemoveSymptomTracker = onRemoveSymptomTracker,
                     onLogSymptomTrackerClick = onLogSymptomTrackerClick,
                     onToggleTracker = onToggleTracker,
                     onAddCustomTrackerClick = { onAddCustomTrackerClick(selectedDog) },
@@ -187,12 +223,15 @@ fun DogProfileScreen(
                 CompactDogSelectorStrip(
                     dogs = uiState.dogs,
                     selectedDogId = selectedDog.id,
-                    onSelectDog = onSelectDog
+                    onSelectDog = onSelectDog,
+                    unitSystem = uiState.unitSystem
                 )
                 HorizontalDivider()
                 ProfileContentPane(
                     dog = selectedDog,
                     measurements = uiState.measurements,
+                    measurementTypes = uiState.measurementTypes,
+                    unitSystem = uiState.unitSystem,
                     medications = uiState.medications,
                     symptomTrackers = uiState.symptomTrackers,
                     customTrackers = uiState.customTrackers,
@@ -200,13 +239,14 @@ fun DogProfileScreen(
                     isWideLayout = false,
                     onChangeAvatarClick = { onChangeAvatarClick(selectedDog) },
                     onEditProfileClick = { onEditProfileClick(selectedDog) },
-                    onAddMeasurementClick = { onAddMeasurementClick(selectedDog) },
+                    onAddMeasurementClick = { presetLabel -> onAddMeasurementClick(selectedDog, presetLabel) },
                     onDeleteMeasurement = onDeleteMeasurement,
                     onAddMedicationClick = { onAddMedicationClick(selectedDog) },
                     onEditMedicationClick = onEditMedicationClick,
                     onToggleMedication = onToggleMedication,
                     onAddSymptomTrackerClick = { onAddSymptomTrackerClick(selectedDog) },
                     onEditSymptomTrackerClick = onEditSymptomTrackerClick,
+                    onRemoveSymptomTracker = onRemoveSymptomTracker,
                     onLogSymptomTrackerClick = onLogSymptomTrackerClick,
                     onToggleTracker = onToggleTracker,
                     onAddCustomTrackerClick = { onAddCustomTrackerClick(selectedDog) },
@@ -225,6 +265,8 @@ fun DogProfileScreen(
 private fun ProfileContentPane(
     dog: DogProfile,
     measurements: List<MeasurementLog>,
+    measurementTypes: List<String>,
+    unitSystem: UnitSystem,
     medications: List<MedicationSchedule>,
     symptomTrackers: List<HealthTracker>,
     customTrackers: List<HealthTracker>,
@@ -232,13 +274,14 @@ private fun ProfileContentPane(
     isWideLayout: Boolean,
     onChangeAvatarClick: () -> Unit,
     onEditProfileClick: () -> Unit,
-    onAddMeasurementClick: () -> Unit,
+    onAddMeasurementClick: (String?) -> Unit,
     onDeleteMeasurement: (MeasurementLog) -> Unit,
     onAddMedicationClick: () -> Unit,
     onEditMedicationClick: (MedicationSchedule) -> Unit,
     onToggleMedication: (MedicationSchedule) -> Unit,
     onAddSymptomTrackerClick: () -> Unit,
     onEditSymptomTrackerClick: (HealthTracker) -> Unit,
+    onRemoveSymptomTracker: (HealthTracker) -> Unit,
     onLogSymptomTrackerClick: (HealthTracker) -> Unit,
     onToggleTracker: (HealthTracker) -> Unit,
     onAddCustomTrackerClick: () -> Unit,
@@ -275,6 +318,8 @@ private fun ProfileContentPane(
                     VitalsAndMeasurementsCard(
                         dog = dog,
                         measurements = measurements,
+                        measurementTypes = measurementTypes,
+                        unitSystem = unitSystem,
                         onAddMeasurementClick = onAddMeasurementClick,
                         onDeleteMeasurement = onDeleteMeasurement,
                         modifier = Modifier.weight(1f)
@@ -296,9 +341,11 @@ private fun ProfileContentPane(
                     verticalAlignment = Alignment.Top
                 ) {
                     SymptomTrackersCard(
+                        dogName = dog.name,
                         trackers = symptomTrackers,
                         onAddSymptomClick = onAddSymptomTrackerClick,
                         onEditTrackerClick = onEditSymptomTrackerClick,
+                        onRemoveTracker = onRemoveSymptomTracker,
                         onLogTrackerClick = onLogSymptomTrackerClick,
                         onToggleTracker = onToggleTracker,
                         modifier = Modifier.weight(1f)
@@ -319,6 +366,8 @@ private fun ProfileContentPane(
                 VitalsAndMeasurementsCard(
                     dog = dog,
                     measurements = measurements,
+                    measurementTypes = measurementTypes,
+                    unitSystem = unitSystem,
                     onAddMeasurementClick = onAddMeasurementClick,
                     onDeleteMeasurement = onDeleteMeasurement
                 )
@@ -333,9 +382,11 @@ private fun ProfileContentPane(
             }
             item(key = "symptoms_compact") {
                 SymptomTrackersCard(
+                    dogName = dog.name,
                     trackers = symptomTrackers,
                     onAddSymptomClick = onAddSymptomTrackerClick,
                     onEditTrackerClick = onEditSymptomTrackerClick,
+                    onRemoveTracker = onRemoveSymptomTracker,
                     onLogTrackerClick = onLogSymptomTrackerClick,
                     onToggleTracker = onToggleTracker
                 )
@@ -448,11 +499,14 @@ private fun DogHeroHeaderCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VitalsAndMeasurementsCard(
     dog: DogProfile,
     measurements: List<MeasurementLog>,
-    onAddMeasurementClick: () -> Unit,
+    measurementTypes: List<String>,
+    unitSystem: UnitSystem,
+    onAddMeasurementClick: (String?) -> Unit,
     onDeleteMeasurement: (MeasurementLog) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -480,12 +534,12 @@ private fun VitalsAndMeasurementsCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Height, Weight & Measurements",
+                        text = "Measurements",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                TextButton(onClick = onAddMeasurementClick) {
+                TextButton(onClick = { onAddMeasurementClick(null) }) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = null,
@@ -503,15 +557,40 @@ private fun VitalsAndMeasurementsCard(
                 MetricTile(
                     icon = Icons.Default.Scale,
                     label = "Weight",
-                    value = dog.weightKg?.let { "$it kg" } ?: "Not set",
+                    value = dog.weightKg?.let {
+                        MeasurementUnitConverter.formatWeight(it, unitSystem)
+                    } ?: "Not set",
                     modifier = Modifier.weight(1f)
                 )
                 MetricTile(
                     icon = Icons.Default.Straighten,
                     label = "Height",
-                    value = dog.heightCm?.let { "$it cm" } ?: "Not set",
+                    value = dog.heightCm?.let {
+                        MeasurementUnitConverter.formatHeight(it, unitSystem)
+                    } ?: "Not set",
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            if (measurementTypes.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    measurementTypes.forEach { label ->
+                        AssistChip(
+                            onClick = { onAddMeasurementClick(label) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
             }
 
             HorizontalDivider()
@@ -539,8 +618,12 @@ private fun VitalsAndMeasurementsCard(
                                 if (entry.measurementLabel.isNotBlank() && entry.measurementValue.isNotBlank()) {
                                     add("${entry.measurementLabel}: ${entry.measurementValue}")
                                 }
-                                entry.weightKg?.let { add("$it kg") }
-                                entry.heightCm?.let { add("$it cm") }
+                                entry.weightKg?.let {
+                                    add(MeasurementUnitConverter.formatWeight(it, unitSystem))
+                                }
+                                entry.heightCm?.let {
+                                    add(MeasurementUnitConverter.formatHeight(it, unitSystem))
+                                }
                             }.joinToString(" • ").ifBlank { "Measurement entry" }
 
                             Text(
@@ -727,13 +810,17 @@ private fun MedicationsCard(
 
 @Composable
 private fun SymptomTrackersCard(
+    dogName: String,
     trackers: List<HealthTracker>,
     onAddSymptomClick: () -> Unit,
     onEditTrackerClick: (HealthTracker) -> Unit,
+    onRemoveTracker: (HealthTracker) -> Unit,
     onLogTrackerClick: (HealthTracker) -> Unit,
     onToggleTracker: (HealthTracker) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var pendingRemovalTracker by remember { mutableStateOf<HealthTracker?>(null) }
+
     Card(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -831,16 +918,42 @@ private fun SymptomTrackersCard(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                            IconButton(onClick = { pendingRemovalTracker = tracker }) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Remove ${tracker.name}",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Switch(
                                 checked = tracker.active,
                                 onCheckedChange = { onToggleTracker(tracker) }
                             )
                         }
-                        if (tracker.active) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { pendingRemovalTracker = tracker },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Remove",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            if (tracker.active) {
                                 AssistChip(
                                     onClick = { onLogTrackerClick(tracker) },
                                     label = {
@@ -866,6 +979,31 @@ private fun SymptomTrackersCard(
                 }
             }
         }
+    }
+
+    pendingRemovalTracker?.let { toRemove ->
+        AlertDialog(
+            onDismissRequest = { pendingRemovalTracker = null },
+            title = { Text("Remove Symptom Tracker") },
+            text = {
+                Text("Remove \"${toRemove.name}\" from $dogName's profile? Existing symptom timeline logs remain preserved.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRemoveTracker(toRemove)
+                        pendingRemovalTracker = null
+                    }
+                ) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemovalTracker = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

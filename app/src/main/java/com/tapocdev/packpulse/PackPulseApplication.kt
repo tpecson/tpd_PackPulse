@@ -6,6 +6,10 @@ import com.tapocdev.packpulse.data.ai.GeminiPrescriptionTranscriber
 import com.tapocdev.packpulse.data.ai.PrescriptionTranscriber
 import com.tapocdev.packpulse.data.local.PackPulseDatabase
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
+import com.tapocdev.packpulse.data.settings.AppSettingsStore
+import com.tapocdev.packpulse.reminders.GrowthReminderNotificationManager
+import com.tapocdev.packpulse.reminders.GrowthReminderScheduler
+import com.tapocdev.packpulse.reminders.GrowthReminderSettingsStore
 import com.tapocdev.packpulse.ui.viewmodel.SelectedDogStore
 import com.tapocdev.packpulse.widget.PackPulseWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +24,22 @@ class PackPulseApplication : Application() {
         PackPulseDatabase.getInstance(this)
     }
 
+    val appSettingsStore: AppSettingsStore by lazy {
+        AppSettingsStore(this)
+    }
+
+    val growthReminderSettingsStore: GrowthReminderSettingsStore by lazy {
+        GrowthReminderSettingsStore(this)
+    }
+
+    val growthReminderScheduler: GrowthReminderScheduler by lazy {
+        GrowthReminderScheduler(
+            context = this,
+            settingsStore = growthReminderSettingsStore,
+            databaseProvider = { database }
+        )
+    }
+
     val repository: PackPulseRepository by lazy {
         PackPulseRepository(
             database = database,
@@ -27,6 +47,9 @@ class PackPulseApplication : Application() {
                 widgetRefreshScope.launch {
                     PackPulseWidgetUpdater.refreshAll(this@PackPulseApplication)
                 }
+            },
+            onGrowthPhotoAdded = { dogId, timestampEpochMs ->
+                growthReminderScheduler.onGrowthPhotoLogged(dogId, timestampEpochMs)
             }
         )
     }
@@ -41,5 +64,11 @@ class PackPulseApplication : Application() {
 
     val prescriptionTranscriber: PrescriptionTranscriber by lazy {
         GeminiPrescriptionTranscriber(aiApiConfigStore)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        GrowthReminderNotificationManager.ensureNotificationChannel(this)
+        growthReminderScheduler.rescheduleAllEnabledReminders()
     }
 }

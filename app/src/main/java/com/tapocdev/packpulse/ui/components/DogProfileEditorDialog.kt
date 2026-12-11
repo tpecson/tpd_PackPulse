@@ -21,28 +21,46 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.tapocdev.packpulse.data.local.entity.DogProfile
+import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
+import com.tapocdev.packpulse.data.settings.UnitSystem
 
 @Composable
 fun DogProfileEditorDialog(
     dog: DogProfile,
+    unitSystem: UnitSystem = UnitSystem.METRIC,
     onDismiss: () -> Unit,
     onSave: (DogProfile) -> Unit
 ) {
     var name by rememberSaveable(dog.id) { mutableStateOf(dog.name) }
     var breed by rememberSaveable(dog.id) { mutableStateOf(dog.breed) }
-    var heightText by rememberSaveable(dog.id) {
-        mutableStateOf(dog.heightCm?.toString().orEmpty())
+    var heightText by rememberSaveable(dog.id, unitSystem) {
+        mutableStateOf(
+            dog.heightCm?.let {
+                MeasurementUnitConverter.formatNumber(
+                    MeasurementUnitConverter.heightCmToDisplay(it, unitSystem)
+                )
+            }.orEmpty()
+        )
     }
-    var weightText by rememberSaveable(dog.id) {
-        mutableStateOf(dog.weightKg?.toString().orEmpty())
+    var weightText by rememberSaveable(dog.id, unitSystem) {
+        mutableStateOf(
+            dog.weightKg?.let {
+                MeasurementUnitConverter.formatNumber(
+                    MeasurementUnitConverter.weightKgToDisplay(it, unitSystem)
+                )
+            }.orEmpty()
+        )
     }
     var notes by rememberSaveable(dog.id) { mutableStateOf(dog.notes) }
 
-    val parsedHeight = heightText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-    val parsedWeight = weightText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-    val heightInvalid = heightText.trim().isNotEmpty() && parsedHeight == null
-    val weightInvalid = weightText.trim().isNotEmpty() && parsedWeight == null
+    val parsedHeightDisplay = heightText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val parsedWeightDisplay = weightText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val heightInvalid = heightText.trim().isNotEmpty() && parsedHeightDisplay == null
+    val weightInvalid = weightText.trim().isNotEmpty() && parsedWeightDisplay == null
     val canSave = name.trim().isNotEmpty() && !heightInvalid && !weightInvalid
+
+    val lengthUnit = MeasurementUnitConverter.lengthUnitLabel(unitSystem)
+    val weightUnit = MeasurementUnitConverter.weightUnitLabel(unitSystem)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -78,7 +96,7 @@ fun DogProfileEditorDialog(
                     OutlinedTextField(
                         value = heightText,
                         onValueChange = { heightText = it },
-                        label = { Text("Height (cm)") },
+                        label = { Text("Height ($lengthUnit)") },
                         singleLine = true,
                         isError = heightInvalid,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -87,7 +105,7 @@ fun DogProfileEditorDialog(
                     OutlinedTextField(
                         value = weightText,
                         onValueChange = { weightText = it },
-                        label = { Text("Weight (kg)") },
+                        label = { Text("Weight ($weightUnit)") },
                         singleLine = true,
                         isError = weightInvalid,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -108,12 +126,18 @@ fun DogProfileEditorDialog(
             Button(
                 enabled = canSave,
                 onClick = {
+                    val canonicalHeightCm = parsedHeightDisplay?.let {
+                        MeasurementUnitConverter.displayHeightToCm(it, unitSystem)
+                    }
+                    val canonicalWeightKg = parsedWeightDisplay?.let {
+                        MeasurementUnitConverter.displayWeightToKg(it, unitSystem)
+                    }
                     onSave(
                         dog.copy(
                             name = name.trim(),
                             breed = breed.trim(),
-                            heightCm = parsedHeight,
-                            weightKg = parsedWeight,
+                            heightCm = canonicalHeightCm,
+                            weightKg = canonicalWeightKg,
                             notes = notes.trim()
                         )
                     )

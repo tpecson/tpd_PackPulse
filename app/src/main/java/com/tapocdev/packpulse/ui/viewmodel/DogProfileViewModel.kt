@@ -9,6 +9,10 @@ import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
+import com.tapocdev.packpulse.data.settings.AppSettingsState
+import com.tapocdev.packpulse.data.settings.AppSettingsStore
+import com.tapocdev.packpulse.data.settings.UnitSystem
+import com.tapocdev.packpulse.reminders.GrowthReminderScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,11 +33,14 @@ data class SymptomTrackerTemplate(
 
 data class DogProfileUiState(
     val dogs: List<DogProfile> = emptyList(),
+    val allDogsIncludingArchived: List<DogProfile> = emptyList(),
     val selectedDog: DogProfile? = null,
     val measurements: List<MeasurementLog> = emptyList(),
     val medications: List<MedicationSchedule> = emptyList(),
     val symptomTrackers: List<HealthTracker> = emptyList(),
     val availableSymptomTemplates: List<SymptomTrackerTemplate> = defaultSymptomTemplates(),
+    val measurementTypes: List<String> = AppSettingsState.defaultMeasurementTypes(),
+    val unitSystem: UnitSystem = UnitSystem.METRIC,
     val customTrackers: List<HealthTracker> = emptyList(),
     val customTrackerEntries: List<CustomTrackerEntry> = emptyList(),
     val activeMedicationCountByDog: Map<Long, Int> = emptyMap(),
@@ -41,34 +48,29 @@ data class DogProfileUiState(
     val isLoading: Boolean = true
 )
 
-fun defaultSymptomTemplates(): List<SymptomTrackerTemplate> = listOf(
-    SymptomTrackerTemplate(
-        name = "Urination Tracker",
-        trackerType = HealthTracker.TYPE_COUNTER,
-        builtInKey = HealthTracker.BUILTIN_URINATION,
-        notes = "Track Proin efficacy, frequency, and accidents."
-    ),
-    SymptomTrackerTemplate(
-        name = "Cough Tracker",
-        trackerType = HealthTracker.TYPE_COUNTER,
-        builtInKey = HealthTracker.BUILTIN_COUGH,
-        notes = "Log intermittent cough episodes and post-episode fatigue."
-    ),
-    SymptomTrackerTemplate(
-        name = "Facial Growth Tracker",
-        trackerType = HealthTracker.TYPE_IMAGE_MEDIA,
-        builtInKey = HealthTracker.BUILTIN_FACIAL_GROWTH,
-        notes = "Scheduled photo/video log to compare facial growth over time."
-    )
-)
+fun defaultSymptomTemplates(): List<SymptomTrackerTemplate> =
+    AppSettingsState.defaultGlobalSymptomTrackers().map {
+        SymptomTrackerTemplate(
+            name = it.name,
+            trackerType = it.trackerType,
+            builtInKey = it.builtInKey,
+            unit = it.unit,
+            notes = it.notes
+        )
+    }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DogProfileViewModel(
     private val repository: PackPulseRepository,
-    private val selectedDogStore: SelectedDogStore
+    private val selectedDogStore: SelectedDogStore,
+    private val appSettingsStore: AppSettingsStore? = null,
+    private val reminderScheduler: GrowthReminderScheduler? = null
 ) : ViewModel() {
 
     private val dogsFlow: Flow<List<DogProfile>> = repository.observeDogs()
+    private val allDogsFlow: Flow<List<DogProfile>> = repository.observeAllDogsIncludingArchived()
+    private val settingsFlow: Flow<AppSettingsState> =
+        appSettingsStore?.settings ?: flowOf(AppSettingsState())
 
     private val effectiveDogIdFlow: Flow<Long?> = combine(
         dogsFlow,
@@ -122,11 +124,26 @@ class DogProfileViewModel(
 
     val uiState: StateFlow<DogProfileUiState> = combine(
         dogsFlow,
+        allDogsFlow,
         selectedDogDetailsFlow,
         repository.observeActiveMedications(),
         repository.observeAllActiveTrackers(),
-        repository.observeAllSymptomTrackers()
-    ) { dogs, details, activeMeds, activeTrackers, allSymptomTrackers ->
+        repository.observeAllSymptomTrackers(),
+        settingsFlow
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val dogs = values[0] as List<DogProfile>
+        @Suppress("UNCHECKED_CAST")
+        val allDogs = values[1] as List<DogProfile>
+        val details = values[2] as DogDetailsBundle
+        @Suppress("UNCHECKED_CAST")
+        val activeMeds = values[3] as List<MedicationSchedule>
+        @Suppress("UNCHECKED_CAST")
+        val activeTrackers = values[4] as List<HealthTracker>
+        @Suppress("UNCHECKED_CAST")
+        val allSymptomTrackers = values[5] as List<HealthTracker>
+        val appSettings = values[6] as AppSettingsState
+
         val symptomTrackers = details.trackers.filter {
             it.trackerCategory == HealthTracker.CATEGORY_SYMPTOM
         }
@@ -135,11 +152,14 @@ class DogProfileViewModel(
         }
         DogProfileUiState(
             dogs = dogs,
+            allDogsIncludingArchived = allDogs,
             selectedDog = details.dog,
             measurements = details.measurements,
             medications = details.medications,
             symptomTrackers = symptomTrackers,
-            availableSymptomTemplates = buildSymptomTemplates(allSymptomTrackers),
+            availableSymptomTemplates = buildSymptomTemplates(allSymptomTrackers, appSettings),
+            measurementTypes = appSettings.measurementTypes,
+            unitSystem = appSettings.unitSystem,
             customTrackers = customTrackers,
             customTrackerEntries = details.customEntries,
             activeMedicationCountByDog = activeMeds.groupingBy { it.dogId }.eachCount(),
@@ -159,23 +179,41 @@ class DogProfileViewModel(
     }
 
     private fun buildSymptomTemplates(
-        savedSymptomTrackers: List<HealthTracker>
+        savedSymptomTrackers: List<HealthTracker>,
+        appSettings: AppSettingsState
     ): List<SymptomTrackerTemplate> {
+        val removedKeys = appSettings.removedGlobalTrackerNames
         val byNormalizedName = LinkedHashMap<String, SymptomTrackerTemplate>()
-        defaultSymptomTemplates().forEach { template ->
-            byNormalizedName[template.name.trim().lowercase()] = template
+
+        appSettings.globalSymptomTrackers.forEach { def ->
+            val trimmed = def.name.trim()
+            if (trimmed.isNotEmpty()) {
+                val key = trimmed.lowercase()
+                if (key !in removedKeys) {
+                    byNormalizedName[key] = SymptomTrackerTemplate(
+                        name = trimmed,
+                        trackerType = HealthTracker.normalizeSymptomType(def.trackerType),
+                        builtInKey = def.builtInKey,
+                        unit = def.unit,
+                        notes = def.notes
+                    )
+                }
+            }
         }
+
         savedSymptomTrackers.forEach { tracker ->
             val trimmedName = tracker.name.trim()
             if (trimmedName.isNotEmpty()) {
                 val key = trimmedName.lowercase()
-                byNormalizedName[key] = SymptomTrackerTemplate(
-                    name = trimmedName,
-                    trackerType = HealthTracker.normalizeSymptomType(tracker.trackerType),
-                    builtInKey = tracker.builtInKey,
-                    unit = tracker.unit,
-                    notes = tracker.notes
-                )
+                if (key !in removedKeys) {
+                    byNormalizedName[key] = SymptomTrackerTemplate(
+                        name = trimmedName,
+                        trackerType = HealthTracker.normalizeSymptomType(tracker.trackerType),
+                        builtInKey = tracker.builtInKey,
+                        unit = tracker.unit,
+                        notes = tracker.notes
+                    )
+                }
             }
         }
         return byNormalizedName.values.toList()
@@ -194,6 +232,84 @@ class DogProfileViewModel(
                 repository.updateDog(dog)
             }
         }
+    }
+
+    fun setDogArchived(dog: DogProfile, archived: Boolean) {
+        viewModelScope.launch {
+            repository.setDogArchived(dog.id, archived)
+            if (archived) {
+                reminderScheduler?.cancelReminder(dog.id)
+            } else {
+                selectedDogStore.selectDog(dog.id)
+            }
+        }
+    }
+
+    fun setUnitSystem(unitSystem: UnitSystem) {
+        appSettingsStore?.setUnitSystem(unitSystem)
+    }
+
+    fun addGlobalSymptomTracker(
+        name: String,
+        trackerType: String,
+        unit: String = "",
+        notes: String = "",
+        addToDogId: Long? = null
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val normalizedType = HealthTracker.normalizeSymptomType(trackerType)
+        appSettingsStore?.addGlobalSymptomTracker(
+            name = trimmed,
+            trackerType = normalizedType,
+            unit = unit,
+            notes = notes
+        )
+        if (addToDogId != null) {
+            saveTracker(
+                HealthTracker(
+                    dogId = addToDogId,
+                    name = trimmed,
+                    trackerCategory = HealthTracker.CATEGORY_SYMPTOM,
+                    trackerType = normalizedType,
+                    builtInKey = null,
+                    unit = if (normalizedType == HealthTracker.TYPE_NUMERICAL_INPUT) unit.trim() else "",
+                    notes = notes.trim(),
+                    active = true
+                )
+            )
+        }
+    }
+
+    fun removeGlobalSymptomTracker(name: String) {
+        appSettingsStore?.removeGlobalSymptomTracker(name)
+    }
+
+    fun addMeasurementType(
+        label: String,
+        logForDogId: Long? = null,
+        initialValue: String = "",
+        notes: String = ""
+    ) {
+        val trimmedLabel = label.trim()
+        if (trimmedLabel.isEmpty()) return
+        appSettingsStore?.addMeasurementType(trimmedLabel)
+        val trimmedValue = initialValue.trim()
+        if (logForDogId != null && trimmedValue.isNotEmpty()) {
+            logMeasurement(
+                dogId = logForDogId,
+                weightKg = null,
+                heightCm = null,
+                measurementLabel = trimmedLabel,
+                measurementValue = trimmedValue,
+                notes = notes,
+                updateBaseline = false
+            )
+        }
+    }
+
+    fun removeMeasurementType(label: String) {
+        appSettingsStore?.removeMeasurementType(label)
     }
 
     fun updateDogAvatar(dog: DogProfile, avatarPath: String?, avatarPreset: String = dog.avatarPreset) {
@@ -275,6 +391,15 @@ class DogProfileViewModel(
                     tracker.createdAtEpochMs
                 }
             )
+            if (stamped.trackerCategory == HealthTracker.CATEGORY_SYMPTOM && stamped.name.isNotBlank()) {
+                appSettingsStore?.addGlobalSymptomTracker(
+                    name = stamped.name,
+                    trackerType = normalizedType,
+                    unit = stamped.unit,
+                    notes = stamped.notes,
+                    builtInKey = stamped.builtInKey
+                )
+            }
             if (stamped.id == 0L) {
                 repository.addTracker(stamped)
             } else {
@@ -316,12 +441,19 @@ class DogProfileViewModel(
 
     class Factory(
         private val repository: PackPulseRepository,
-        private val selectedDogStore: SelectedDogStore
+        private val selectedDogStore: SelectedDogStore,
+        private val appSettingsStore: AppSettingsStore? = null,
+        private val reminderScheduler: GrowthReminderScheduler? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(DogProfileViewModel::class.java)) {
-                return DogProfileViewModel(repository, selectedDogStore) as T
+                return DogProfileViewModel(
+                    repository = repository,
+                    selectedDogStore = selectedDogStore,
+                    appSettingsStore = appSettingsStore,
+                    reminderScheduler = reminderScheduler
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

@@ -101,6 +101,7 @@ fun QuickSymptomEntrySheet(
     onLogBathroom: (bathroomType: String, notes: String) -> Unit,
     onLogCough: (fatigueLevel: String, episodeTag: String, notes: String) -> Unit,
     onLogGrowthPhoto: (photoPath: String, notes: String) -> Unit,
+    onOpenGrowthPhotoCamera: () -> Unit = {},
     onLogCustomSymptom: (tracker: HealthTracker, valueText: String, notes: String) -> Unit,
     onCreateNewSymptomTracker: () -> Unit
 ) {
@@ -383,8 +384,8 @@ fun QuickSymptomEntrySheet(
                     ) {
                         Button(
                             enabled = !isSavingMedia,
-                            onClick = { cameraController.openPhotoCamera() },
-                            modifier = Modifier.weight(1f)
+                            onClick = { onOpenGrowthPhotoCamera() },
+                            modifier = Modifier.weight(1.25f)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CameraAlt,
@@ -392,7 +393,7 @@ fun QuickSymptomEntrySheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Take Photo")
+                            Text("Take Growth Photo")
                         }
                         OutlinedButton(
                             enabled = !isSavingMedia,
@@ -401,7 +402,7 @@ fun QuickSymptomEntrySheet(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(0.9f)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PhotoLibrary,
