@@ -9,7 +9,12 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -88,12 +93,16 @@ class GeminiMedicalRecordAiParser(
             return@withContext MedicalRecordAiParseResult.MissingApiKey
         }
 
+        currentCoroutineContext().ensureActive()
+
         val inlineAttachment = prepareInlineAttachment(filePath, mimeType)
         if (extractedText.isBlank() && inlineAttachment == null) {
             return@withContext MedicalRecordAiParseResult.Error(
                 "No readable document text or supported PDF/image attachment found to parse."
             )
         }
+
+        currentCoroutineContext().ensureActive()
 
         val modelName = configStore.getModelName()
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent"
@@ -104,7 +113,14 @@ class GeminiMedicalRecordAiParser(
         )
 
         var connection: HttpURLConnection? = null
+        val cancellationHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                runCatching { connection?.disconnect() }
+            }
+        }
         try {
+            currentCoroutineContext().ensureActive()
+
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 20_000
@@ -112,6 +128,11 @@ class GeminiMedicalRecordAiParser(
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("x-goog-api-key", apiKey)
+            }
+
+            if (!currentCoroutineContext().isActive) {
+                connection.disconnect()
+                throw CancellationException("AI medical record parsing cancelled")
             }
 
             connection.outputStream.use { out ->
@@ -126,6 +147,8 @@ class GeminiMedicalRecordAiParser(
             }
             val responseBody = responseStream?.bufferedReader()?.use { it.readText() }.orEmpty()
 
+            currentCoroutineContext().ensureActive()
+
             if (statusCode !in 200..299) {
                 val apiMessage = GeminiPrescriptionTranscriber.extractApiErrorMessage(responseBody)
                 return@withContext MedicalRecordAiParseResult.Error(
@@ -139,11 +162,17 @@ class GeminiMedicalRecordAiParser(
                 )
 
             MedicalRecordAiParseResult.Success(parsed)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
+            if (!currentCoroutineContext().isActive) {
+                throw CancellationException("AI medical record parsing cancelled", e)
+            }
             MedicalRecordAiParseResult.Error(
                 e.message ?: "Network error while contacting Cloud AI API."
             )
         } finally {
+            cancellationHandle?.dispose()
             connection?.disconnect()
         }
     }
@@ -213,10 +242,10 @@ class GeminiMedicalRecordAiParser(
         inlineAttachment: InlineAttachment?
     ): String {
         val promptText = buildString {
-            appendLine("You are a veterinary medical record parser for a dog named $dogName (commonly Banfield Pet Hospital summaries, diagnostic lab panels, and X-ray/radiology reports).")
+            appendLine("You are a veterinary medical record parser for a dog named $dogName (commonly Vet Clinic visit summaries, diagnostic lab panels, and X-ray/radiology reports).")
             appendLine("Extract structured visit details AND every numeric lab/biomarker/measurement value suitable for longitudinal graphing (for example: ALH, ALP, ALT, AST, BUN, Creatinine, SDMA, Glucose, WBC, RBC, HCT, Platelets, T4, USG, UPC, VHS / Vertebral Heart Score, Weight, etc.).")
             appendLine("Return ONLY a JSON object with these exact keys:")
-            appendLine("""- "title": string (concise visit title, e.g. "Banfield Comprehensive Exam & Lab Panel")""")
+            appendLine("""- "title": string (concise visit title, e.g. "Vet Clinic Comprehensive Exam & Lab Panel")""")
             appendLine("""- "visitDateIso": string (visit date in YYYY-MM-DD format if visible, else empty string)""")
             appendLine("""- "summary": string (concise clinical summary and follow-up plan)""")
             appendLine("""- "diagnosesText": string (newline-separated diagnoses or clinical findings)""")

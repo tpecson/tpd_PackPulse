@@ -100,7 +100,7 @@ fun DogHistoryScreen(
     onDisableGrowthReminder: (dogId: Long) -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: (DogProfile) -> Unit,
-    onImportBanfieldDocumentClick: (DogProfile) -> Unit = onAddMedicalRecordClick,
+    onImportVetClinicDocumentClick: (DogProfile) -> Unit = onAddMedicalRecordClick,
     onShareVetSummaryClick: (DogProfile) -> Unit = {},
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
@@ -217,7 +217,7 @@ fun DogHistoryScreen(
                     onDisableGrowthReminder = { onDisableGrowthReminder(selectedDog.id) },
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onAddMedicalRecordClick = { onAddMedicalRecordClick(selectedDog) },
-                    onImportBanfieldDocumentClick = { onImportBanfieldDocumentClick(selectedDog) },
+                    onImportVetClinicDocumentClick = { onImportVetClinicDocumentClick(selectedDog) },
                     onShareVetSummaryClick = { onShareVetSummaryClick(selectedDog) },
                     onEditMedicalRecordClick = onEditMedicalRecordClick,
                     onDeleteMedicalRecord = onDeleteMedicalRecord,
@@ -264,7 +264,7 @@ fun DogHistoryScreen(
                     onDisableGrowthReminder = { onDisableGrowthReminder(selectedDog.id) },
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onAddMedicalRecordClick = { onAddMedicalRecordClick(selectedDog) },
-                    onImportBanfieldDocumentClick = { onImportBanfieldDocumentClick(selectedDog) },
+                    onImportVetClinicDocumentClick = { onImportVetClinicDocumentClick(selectedDog) },
                     onShareVetSummaryClick = { onShareVetSummaryClick(selectedDog) },
                     onEditMedicalRecordClick = onEditMedicalRecordClick,
                     onDeleteMedicalRecord = onDeleteMedicalRecord,
@@ -498,7 +498,7 @@ private fun HistoryTimelinePane(
     onDisableGrowthReminder: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: () -> Unit,
-    onImportBanfieldDocumentClick: () -> Unit,
+    onImportVetClinicDocumentClick: () -> Unit,
     onShareVetSummaryClick: () -> Unit,
     onEditMedicalRecordClick: (MedicalRecord) -> Unit,
     onDeleteMedicalRecord: (MedicalRecord) -> Unit,
@@ -598,7 +598,7 @@ private fun HistoryTimelinePane(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
-                                    onClick = onImportBanfieldDocumentClick,
+                                    onClick = onImportVetClinicDocumentClick,
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
@@ -607,7 +607,7 @@ private fun HistoryTimelinePane(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Import Banfield PDF / Doc")
+                                    Text("Import Vet Clinic PDF / Doc")
                                 }
                                 FilledTonalButton(
                                     onClick = onAddMedicalRecordClick
@@ -649,7 +649,7 @@ private fun HistoryTimelinePane(
                                 }
                                 if (uiState.selectedCategory == HistoryCategory.ALL) {
                                     QuickLogChip("Take Growth Photo", onAddGrowthPhotoClick)
-                                    QuickLogChip("Import Banfield Doc", onImportBanfieldDocumentClick)
+                                    QuickLogChip("Import Vet Clinic Doc", onImportVetClinicDocumentClick)
                                 }
                                 if (uiState.selectedCategory == HistoryCategory.ALL ||
                                     uiState.selectedCategory == HistoryCategory.CUSTOM_TRACKERS

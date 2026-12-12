@@ -257,9 +257,9 @@ object VetSummaryPdfGenerator {
                 }
             }
 
-            // 6. Medical Records (Banfield & Radiology)
+            // 6. Medical Records (Vet Clinic & Radiology)
             val records = snapshot.medicalRecords.sortedByDescending { it.visitDateEpochMs }
-            writer.drawSectionHeader("6. Medical Records & Banfield Visits (${records.size})")
+            writer.drawSectionHeader("6. Medical Records & Vet Clinic Visits (${records.size})")
             if (records.isEmpty()) {
                 writer.drawBody("No medical records imported or logged yet.")
             } else {
@@ -527,9 +527,9 @@ object VetSummaryPdfGenerator {
         else -> level
     }
 
-    private fun formatSourceLabel(sourceType: String): String = when (sourceType) {
-        MedicalRecord.SOURCE_BANFIELD_PDF -> "Banfield PDF"
-        MedicalRecord.SOURCE_BANFIELD_TEXT -> "Banfield Document"
+    private fun formatSourceLabel(sourceType: String): String = when (MedicalRecord.normalizeSourceType(sourceType)) {
+        MedicalRecord.SOURCE_VET_CLINIC_PDF -> "Vet Clinic PDF"
+        MedicalRecord.SOURCE_VET_CLINIC_TEXT -> "Vet Clinic Document"
         MedicalRecord.SOURCE_XRAY_IMAGE -> "X-Ray / Radiograph"
         MedicalRecord.SOURCE_VET_SUMMARY -> "Vet Summary"
         MedicalRecord.SOURCE_MANUAL -> "Manual Note"

@@ -49,12 +49,31 @@ data class MedicalRecord(
     fun withXrayImagePaths(paths: List<String>): MedicalRecord =
         copy(xrayImagePathsJson = encodeXrayImagePaths(paths))
 
+    fun normalizedSourceType(): String = normalizeSourceType(sourceType)
+
     companion object {
-        const val SOURCE_BANFIELD_PDF = "BANFIELD_PDF"
-        const val SOURCE_BANFIELD_TEXT = "BANFIELD_TEXT"
+        const val SOURCE_VET_CLINIC_PDF = "VET_CLINIC_PDF"
+        const val SOURCE_VET_CLINIC_TEXT = "VET_CLINIC_TEXT"
         const val SOURCE_XRAY_IMAGE = "XRAY_IMAGE"
         const val SOURCE_VET_SUMMARY = "VET_SUMMARY"
         const val SOURCE_MANUAL = "MANUAL"
+
+        /**
+         * Safely maps stored sourceType values (including any legacy clinic PDF/text values
+         * from older database rows) to canonical PackPulse constants.
+         */
+        fun normalizeSourceType(raw: String): String {
+            val normalized = raw.trim().uppercase()
+            return when {
+                normalized.isBlank() -> SOURCE_VET_CLINIC_PDF
+                normalized == SOURCE_VET_CLINIC_PDF || normalized.endsWith("_PDF") -> SOURCE_VET_CLINIC_PDF
+                normalized == SOURCE_VET_CLINIC_TEXT || normalized.endsWith("_TEXT") -> SOURCE_VET_CLINIC_TEXT
+                normalized == SOURCE_XRAY_IMAGE -> SOURCE_XRAY_IMAGE
+                normalized == SOURCE_VET_SUMMARY -> SOURCE_VET_SUMMARY
+                normalized == SOURCE_MANUAL -> SOURCE_MANUAL
+                else -> SOURCE_VET_CLINIC_TEXT
+            }
+        }
 
         private val json = Json { ignoreUnknownKeys = true }
 

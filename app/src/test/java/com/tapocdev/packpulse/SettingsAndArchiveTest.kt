@@ -9,6 +9,7 @@ import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
 import com.tapocdev.packpulse.data.repository.PackPulseRepository
 import com.tapocdev.packpulse.data.settings.AppSettingsStore
+import com.tapocdev.packpulse.data.settings.LegalDocumentsRepository
 import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
 import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.ui.viewmodel.DogHistoryViewModel
@@ -260,5 +261,57 @@ class SettingsAndArchiveTest {
             !state.measurementTypes.contains("Neck")
         }
         assertFalse(afterRemove.measurementTypes.contains("Neck"))
+    }
+
+    @Test
+    fun firstLaunchDisclaimer_defaultsUnacceptedAndPersistsAcrossStoreInstances() = runTest(testDispatcher) {
+        repository.ensureSeeded()
+        val profileVm = DogProfileViewModel(repository, selectedDogStore, settingsStore)
+
+        val initial = profileVm.uiState.first { !it.isLoading }
+        assertFalse(initial.firstLaunchDisclaimerAccepted)
+        assertFalse(settingsStore.current.firstLaunchDisclaimerAccepted)
+
+        profileVm.acceptFirstLaunchDisclaimer()
+
+        val afterAccept = profileVm.uiState.first { it.firstLaunchDisclaimerAccepted }
+        assertTrue(afterAccept.firstLaunchDisclaimerAccepted)
+        assertNotNull(settingsStore.current.firstLaunchDisclaimerAcceptedAtEpochMs)
+
+        // Verify acceptance persists when a fresh AppSettingsStore reads SharedPreferences on next launch
+        val reloadedStore = AppSettingsStore(context)
+        assertTrue(reloadedStore.current.firstLaunchDisclaimerAccepted)
+        val reloadedVm = DogProfileViewModel(repository, selectedDogStore, reloadedStore)
+        assertTrue(reloadedVm.uiState.value.firstLaunchDisclaimerAccepted)
+    }
+
+    @Test
+    fun legalDocumentsRepository_loadsOfflineLegalTextsAndFormatsVersionSummary() {
+        val summary = LegalDocumentsRepository.buildVersionCopySummary()
+        assertTrue(summary.contains("PackPulse"))
+        assertTrue(summary.contains(BuildConfig.VERSION_NAME))
+        assertTrue(summary.contains(BuildConfig.VERSION_CODE.toString()))
+        assertTrue(summary.contains(LegalDocumentsRepository.GITHUB_REPO_URL))
+
+        val licenseText = LegalDocumentsRepository.loadLicenseAndOpenSourceNotices(context)
+        assertTrue(licenseText.contains("Apache License, Version 2.0"))
+        assertTrue(licenseText.contains("Jetpack Compose"))
+        assertTrue(licenseText.contains("Glance"))
+        assertTrue(licenseText.contains("Room"))
+        assertTrue(licenseText.contains("CameraX"))
+
+        val termsText = LegalDocumentsRepository.loadTermsAndConditions(context)
+        assertTrue(termsText.contains("personal", ignoreCase = true))
+        assertTrue(termsText.contains("SQLite database", ignoreCase = true))
+        assertTrue(termsText.contains("growth photos", ignoreCase = true))
+        assertTrue(termsText.contains("AlarmManager", ignoreCase = true))
+        assertTrue(termsText.contains("AS IS", ignoreCase = true))
+
+        val disclaimerText = LegalDocumentsRepository.loadDisclaimerAndIndemnity(context)
+        assertTrue(disclaimerText.contains("Not Veterinary", ignoreCase = true))
+        assertTrue(disclaimerText.contains("AS IS", ignoreCase = true))
+        assertTrue(disclaimerText.contains("Limitation of Liability", ignoreCase = true))
+        assertTrue(disclaimerText.contains("indemnify", ignoreCase = true))
+        assertTrue(disclaimerText.contains("Proin", ignoreCase = true))
     }
 }

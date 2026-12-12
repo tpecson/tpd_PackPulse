@@ -12,7 +12,7 @@ import java.util.zip.Inflater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-object BanfieldTextExtractor {
+object VetClinicTextExtractor {
 
     private const val MIN_EMBEDDED_IMAGE_BYTES = 10_000
     private const val MAX_EXTRACTED_IMAGES = 6

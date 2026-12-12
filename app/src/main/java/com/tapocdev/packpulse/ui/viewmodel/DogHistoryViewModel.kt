@@ -37,7 +37,7 @@ enum class HistoryCategory(val label: String) {
     COUGH("Cough & Fatigue"),
     GROWTH_PHOTOS("Growth Photos"),
     CUSTOM_TRACKERS("Symptoms & Labs"),
-    MEDICAL_RECORDS("Banfield Records")
+    MEDICAL_RECORDS("Vet Clinic Records")
 }
 
 sealed interface TimelineEvent {

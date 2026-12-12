@@ -1,0 +1,20 @@
+PACKPULSE DISCLAIMER & INDEMNITY
+
+1. Not Veterinary or Medical Advice
+PackPulse is strictly a personal organizational log and record-keeping tool. Nothing in PackPulse — including logged timelines, trend graphs, locally parsed or AI-extracted PDF/lab values, medication summaries, reminders, or exported Vet Visit Summary PDFs — constitutes veterinary, medical, diagnostic, or clinical advice, nor does it establish a veterinarian-client-patient relationship.
+Always consult a licensed veterinarian regarding your pet's health, symptoms, diagnoses, test results, treatment plans, and medication dosing. Never delay seeking professional veterinary care or disregard veterinary instructions because of information recorded or displayed in PackPulse.
+
+2. "AS IS" Warranty Disclaimer
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, PACKPULSE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITH ALL FAULTS AND WITHOUT WARRANTY OF ANY KIND. THE CREATOR AND CONTRIBUTORS EXPRESSLY DISCLAIM ALL WARRANTIES, WHETHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, INCLUDING WITHOUT LIMITATION ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, COMPLETENESS, RELIABILITY, OR NON-INFRINGEMENT.
+Automated PDF text extraction, lab metric parsing, and optional AI-assisted transcription may contain errors, omissions, or misread units/values and must always be manually verified against your original veterinary records and prescription labels.
+
+3. Limitation of Liability
+TO THE FULLEST EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE CREATOR OR CONTRIBUTORS OF PACKPULSE BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES — INCLUDING WITHOUT LIMITATION INJURY, ILLNESS, ADVERSE REACTION, LOSS OF A PET, VETERINARY EXPENSES, MISSED DOSES OR REMINDERS, DATA LOSS, OR DEVICE ISSUES — ARISING OUT OF OR RELATING TO YOUR ACCESS TO, USE OF, OR INABILITY TO USE PACKPULSE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+4. User Responsibility & Indemnification
+You are solely responsible for all clinical decisions, care routines, and medication administration for your pets, including verifying medication names, strengths, dosing intervals, and schedules (such as Proin or any other prescription medication) directly with a licensed veterinarian and the dispensed prescription label.
+You agree to indemnify, defend, and hold harmless the PackPulse creator and contributors from and against any and all claims, demands, liabilities, damages, losses, costs, or expenses arising out of or resulting from:
+- Your use or misuse of PackPulse;
+- Any medication dosing, treatment, or clinical decision made for your pet;
+- Reliance on reminders, parsed PDF/lab data, AI-generated summaries, or exported reports; or
+- Failure to maintain independent backups of your pet's medical records or media.

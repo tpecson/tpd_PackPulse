@@ -472,7 +472,7 @@ class PackPulseRepository(
         onDataChanged()
     }
 
-    // Medical Records (Banfield & Vet Summaries)
+    // Medical Records (Vet Clinic & Vet Summaries)
     fun observeMedicalRecords(dogId: Long): Flow<List<MedicalRecord>> =
         medicalRecordDao.observeForDog(dogId)
 

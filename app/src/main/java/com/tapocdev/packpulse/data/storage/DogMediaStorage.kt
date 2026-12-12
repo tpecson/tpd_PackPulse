@@ -342,7 +342,7 @@ object DogMediaStorage {
             .substringBeforeLast('.', rawDisplayName)
             .replace(Regex("[^A-Za-z0-9._-]+"), "_")
             .trim('_')
-            .ifBlank { "banfield_record" }
+            .ifBlank { "vet_clinic_record" }
             .take(40)
 
         val dir = medicalRecordsDirectory(context)

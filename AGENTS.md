@@ -17,7 +17,7 @@
 - **Local Database:** Room (SQLite) with Kotlin Coroutines & Flow
 - **Reminders & Alarms:** `AlarmManager` + `WorkManager` with clear notification channels (must handle Doze mode and permission fallbacks gracefully on One UI 5.1 through One UI 9)
 - **Camera & Media:** CameraX saving full-resolution photos to app-scoped storage (`Context.filesDir/growth_photos`)
-- **PDF Ingestion & Export:** Android `PdfRenderer` / PDF text extraction for Banfield records (always preserve the original imported PDF alongside editable parsed `MedicalRecord` entries) and `PdfDocument` for vet visit summary exports.
+- **PDF Ingestion & Export:** Android `PdfRenderer` / PDF text extraction for Vet Clinic records (always preserve the original imported PDF alongside editable parsed `MedicalRecord` entries) and `PdfDocument` for vet visit summary exports.
 
 ## Core Functional Modules
 1. **3-Dog Profiles & Measurements (`DogProfile`, `MeasurementLog`, `MedicationSchedule`):**
@@ -28,8 +28,8 @@
    - Selecting the coughing dog in the widget switches context and launches directly into a fast, pre-selected cough timestamp and fatigue/episode logging screen.
 4. **Facial Growth Scheduled Photo Log (`GrowthPhotoLog`):**
    - Recurring reminder alarm prompting periodic photos of a facial growth, opening a CameraX capture screen with a semi-transparent ghost overlay of the previous photo for consistent framing and chronological comparison.
-5. **Banfield Medical Record Importer (`MedicalRecord`):**
-   - Imports Banfield visit summaries/PDFs via `ACTION_OPEN_DOCUMENT`, stores the original file, and extracts visit dates, diagnoses, vaccines, and medications into editable records.
+5. **Vet Clinic Medical Record Importer (`MedicalRecord`):**
+   - Imports Vet Clinic visit summaries/PDFs via `ACTION_OPEN_DOCUMENT`, stores the original file, and extracts visit dates, diagnoses, vaccines, and medications into editable records.
 
 ## Build & Verification Rules
 - Always verify changes by running `./gradlew testDebugUnitTest` and `./gradlew assembleDebug` before finishing a task.

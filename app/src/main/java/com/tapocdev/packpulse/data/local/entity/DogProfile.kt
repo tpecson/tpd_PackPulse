@@ -3,6 +3,12 @@ package com.tapocdev.packpulse.data.local.entity
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import java.time.Instant
+import java.time.LocalDate
+import java.time.Period
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class ClothingAndBootMeasurements(
     val backLengthCm: Double? = null,
@@ -57,7 +63,10 @@ data class DogProfile(
     val frontPawLengthCm: Double? = null,
     val rearPawWidthCm: Double? = null,
     val rearPawLengthCm: Double? = null,
-    val ankleCircumferenceCm: Double? = null
+    val ankleCircumferenceCm: Double? = null,
+    @ColumnInfo(defaultValue = "''")
+    val gender: String = "",
+    val birthDateEpochMs: Long? = null
 ) {
     fun clothingAndBootMeasurements(): ClothingAndBootMeasurements = ClothingAndBootMeasurements(
         backLengthCm = backLengthCm,
@@ -87,7 +96,53 @@ data class DogProfile(
 
     fun clothingAndBootMeasurementCount(): Int = clothingAndBootMeasurements().filledCount()
 
+    fun birthLocalDate(): LocalDate? = birthDateEpochMs?.let {
+        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+    }
+
+    fun ageYears(today: LocalDate = LocalDate.now()): Int? {
+        val birthDate = birthLocalDate() ?: return null
+        if (birthDate.isAfter(today)) return 0
+        return Period.between(birthDate, today).years
+    }
+
+    fun formattedAge(today: LocalDate = LocalDate.now()): String? {
+        val birthDate = birthLocalDate() ?: return null
+        if (birthDate.isAfter(today)) return "0 yr old"
+        val period = Period.between(birthDate, today)
+        return when {
+            period.years >= 1 -> "${period.years} yr old"
+            period.months >= 1 -> "${period.months} mo old"
+            else -> "<1 mo old"
+        }
+    }
+
+    fun formattedProfileSubtitle(today: LocalDate = LocalDate.now()): String {
+        val parts = listOfNotNull(
+            formattedAge(today),
+            gender.trim().takeIf { it.isNotEmpty() },
+            breed.trim().takeIf { it.isNotEmpty() }
+        )
+        return parts.joinToString(" ").ifBlank { "Breed not set" }
+    }
+
     companion object {
+        const val GENDER_FEMALE = "Female"
+        const val GENDER_MALE = "Male"
+
+        val genderOptions: List<String> = listOf(
+            GENDER_FEMALE,
+            GENDER_MALE
+        )
+
+        private val birthDateFormatter: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
+        fun formatBirthDate(birthDateEpochMs: Long): String {
+            val date = Instant.ofEpochMilli(birthDateEpochMs).atZone(ZoneOffset.UTC).toLocalDate()
+            return date.format(birthDateFormatter)
+        }
+
         const val AVATAR_PAW = "PAW"
         const val AVATAR_HEART = "HEART"
         const val AVATAR_STAR = "STAR"

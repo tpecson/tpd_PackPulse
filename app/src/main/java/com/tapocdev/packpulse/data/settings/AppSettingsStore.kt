@@ -63,7 +63,9 @@ data class AppSettingsState(
     val globalSymptomTrackers: List<GlobalSymptomTrackerDefinition> = defaultGlobalSymptomTrackers(),
     val removedGlobalTrackerNames: Set<String> = emptySet(),
     val measurementTypes: List<String> = defaultMeasurementTypes(),
-    val medicationQuickPresets: List<QuickChooseMedicationPreset> = defaultMedicationQuickPresets()
+    val medicationQuickPresets: List<QuickChooseMedicationPreset> = defaultMedicationQuickPresets(),
+    val firstLaunchDisclaimerAccepted: Boolean = false,
+    val firstLaunchDisclaimerAcceptedAtEpochMs: Long? = null
 ) {
     companion object {
         fun defaultGlobalSymptomTrackers(): List<GlobalSymptomTrackerDefinition> = listOf(
@@ -230,6 +232,16 @@ class AppSettingsStore(context: Context) {
     @Synchronized
     fun setUnitSystem(unitSystem: UnitSystem) {
         updateState { it.copy(unitSystem = unitSystem) }
+    }
+
+    @Synchronized
+    fun acceptFirstLaunchDisclaimer(acceptedAtEpochMs: Long = System.currentTimeMillis()) {
+        updateState { state ->
+            state.copy(
+                firstLaunchDisclaimerAccepted = true,
+                firstLaunchDisclaimerAcceptedAtEpochMs = state.firstLaunchDisclaimerAcceptedAtEpochMs ?: acceptedAtEpochMs
+            )
+        }
     }
 
     @Synchronized

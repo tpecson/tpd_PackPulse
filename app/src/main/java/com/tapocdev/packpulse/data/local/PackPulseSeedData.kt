@@ -138,7 +138,7 @@ object PackPulseSeedData {
                         heightCm = 54.0,
                         measurementLabel = "Waist circumference",
                         measurementValue = "58 cm",
-                        notes = "Baseline check at Banfield wellness visit."
+                        notes = "Baseline check at Vet Clinic wellness visit."
                     )
                 )
                 database.bathroomLogDao().insert(
@@ -152,9 +152,9 @@ object PackPulseSeedData {
                 database.medicalRecordDao().insert(
                     MedicalRecord(
                         dogId = bellaId,
-                        sourceType = MedicalRecord.SOURCE_BANFIELD_PDF,
+                        sourceType = MedicalRecord.SOURCE_VET_CLINIC_PDF,
                         visitDateEpochMs = now - oneDayMs * 14,
-                        title = "Banfield Urinary Follow-Up",
+                        title = "Vet Clinic Urinary Follow-Up",
                         summary = "Urinalysis clear. Continue Proin 25 mg twice daily and track bathroom intervals.",
                         medicationsText = "Proin 25 mg chewable BID",
                         sourceUriOrPath = ""

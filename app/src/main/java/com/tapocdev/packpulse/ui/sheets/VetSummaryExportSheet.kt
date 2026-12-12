@@ -201,7 +201,7 @@ fun VetSummaryExportSheet(
                         ExportSectionItem("$bathCount recent bathroom / urinary log(s)")
                         ExportSectionItem("$coughCount recent cough & fatigue episode(s)")
                         ExportSectionItem("${s.growthPhotos.size} facial growth photo date(s)")
-                        ExportSectionItem("${s.medicalRecords.size} Banfield / medical record(s) & ${s.labValues.size} lab metric(s)")
+                        ExportSectionItem("${s.medicalRecords.size} Vet Clinic / medical record(s) & ${s.labValues.size} lab metric(s)")
                     }
                 }
             }

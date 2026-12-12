@@ -1,0 +1,58 @@
+PACKPULSE LICENSE
+Apache License, Version 2.0 (Free / Non-Commercial Personal Use)
+Copyright 2026 PackPulse (tapocdev)
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+this software except in compliance with the License. PackPulse is distributed
+free of charge for personal, household, and non-commercial use.
+
+You may obtain a copy of the License at:
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied. See the License for the
+specific language governing permissions and limitations under the License.
+
+================================================================================
+THIRD-PARTY OPEN-SOURCE LIBRARY ATTRIBUTIONS
+================================================================================
+
+PackPulse is built using the following open-source Android, Jetpack, Kotlin,
+and third-party libraries (inventory generated via Google's
+com.google.android.gms:oss-licenses-plugin):
+
+• AndroidX & Jetpack Core / Lifecycle / Activity / SavedState (Apache 2.0)
+  Activity, Activity Compose, Core KTX, AppCompat, Lifecycle Runtime & Compose,
+  Lifecycle ViewModel & SavedState, WindowManager, ExifInterface, Profile
+  Installer, Tracing, Collections, Annotations, Futures, RemoteViews.
+
+• Jetpack Compose & Material 3 Adaptive (Apache 2.0)
+  Compose UI, Foundation, Animation, Layouts, Graphics, Runtime, Saveable,
+  Material 3 Components, Material Icons Extended, Material Adaptive & Adaptive
+  Navigation Suite, Material Components for Android.
+
+• Jetpack Glance (Apache 2.0 / BSD 3-Clause for External Protobuf)
+  Glance Core, Glance AppWidget, Glance Material 3, Glance AppWidget Protos.
+
+• Room & SQLite (Apache 2.0)
+  Room Runtime, Room Common, Room KTX, SQLite, SQLite Framework Integration.
+
+• CameraX & Media3 (Apache 2.0 / BSD 3-Clause portions in Camera Core)
+  CameraX Core, Camera2, Camera2 Pipe, Camera Lifecycle, Camera View,
+  Camera Compose, Camera Viewfinder, Media3 Common/Container/Muxer.
+
+• Navigation 3, WorkManager & DataStore (Apache 2.0 / BSD 3-Clause External Protobuf)
+  Navigation 3 Runtime & UI, NavigationEvent Compose, WorkManager Runtime & KTX,
+  DataStore Core, Preferences DataStore.
+
+• Kotlin & JetBrains Libraries (Apache 2.0)
+  Kotlin Stdlib, kotlinx-coroutines (Core, Android, Guava),
+  kotlinx-serialization (Core, JSON), kotlinx-atomicfu, JetBrains Java Annotations.
+
+• Supporting Open-Source Libraries
+  - Okio (Apache 2.0)
+  - Guava, Dagger, Error Prone, JSpecify, J2ObjC, Jakarta Inject, JSR 250/330 (Apache 2.0)
+  - Protocol Buffers for Java & JSR 305 (BSD 3-Clause)
+  - Animal Sniffer & Checker Framework Annotations / Qual (MIT License)
+  - Google Play Services OSS Licenses (Android SDK Terms)

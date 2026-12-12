@@ -610,9 +610,9 @@ fun formatFatigueLabel(level: String): String = when (level) {
     else -> level
 }
 
-fun formatMedicalSourceLabel(source: String): String = when (source) {
-    MedicalRecord.SOURCE_BANFIELD_PDF -> "Banfield PDF"
-    MedicalRecord.SOURCE_BANFIELD_TEXT -> "Banfield Document"
+fun formatMedicalSourceLabel(source: String): String = when (MedicalRecord.normalizeSourceType(source)) {
+    MedicalRecord.SOURCE_VET_CLINIC_PDF -> "Vet Clinic PDF"
+    MedicalRecord.SOURCE_VET_CLINIC_TEXT -> "Vet Clinic Document"
     MedicalRecord.SOURCE_XRAY_IMAGE -> "X-Ray / Radiograph"
     MedicalRecord.SOURCE_VET_SUMMARY -> "Vet Summary"
     MedicalRecord.SOURCE_MANUAL -> "Manual Note"

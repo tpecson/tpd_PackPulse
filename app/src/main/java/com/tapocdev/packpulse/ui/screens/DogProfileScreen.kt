@@ -1,6 +1,6 @@
 package com.tapocdev.packpulse.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,18 +13,23 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Checkroom
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.MonitorHeart
@@ -33,6 +38,7 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -62,14 +68,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.tapocdev.packpulse.data.local.entity.ClothingAndBootMeasurements
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
-import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementCategory
 import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
@@ -77,9 +85,8 @@ import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.ui.components.CompactDogSelectorStrip
 import com.tapocdev.packpulse.ui.components.DogAvatar
 import com.tapocdev.packpulse.ui.components.ExpandedDogSelectorPane
+import com.tapocdev.packpulse.ui.components.rememberLocalImageBitmap
 import com.tapocdev.packpulse.ui.viewmodel.DogProfileUiState
-import java.text.DateFormat
-import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,8 +97,6 @@ fun DogProfileScreen(
     onOpenSettingsClick: () -> Unit,
     onChangeAvatarClick: (DogProfile) -> Unit,
     onEditProfileClick: (DogProfile) -> Unit,
-    onAddMeasurementClick: (DogProfile, String?) -> Unit,
-    onDeleteMeasurement: (MeasurementLog) -> Unit,
     onAddMedicationClick: (DogProfile) -> Unit,
     onEditMedicationClick: (MedicationSchedule) -> Unit,
     onToggleMedication: (MedicationSchedule) -> Unit,
@@ -104,6 +109,7 @@ fun DogProfileScreen(
     onEditCustomTrackerClick: (HealthTracker) -> Unit,
     onLogCustomTrackerClick: (HealthTracker) -> Unit,
     onShareVetSummaryClick: (DogProfile) -> Unit = {},
+    onUploadVetRecordsClick: (DogProfile) -> Unit = {},
     onOpenClothingAndBootSizesClick: (DogProfile) -> Unit = {},
     onOpenMeasurementGraphsClick: (DogProfile, TrackedMeasurementCategory?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
@@ -204,8 +210,6 @@ fun DogProfileScreen(
                 VerticalDivider()
                 ProfileContentPane(
                     dog = selectedDog,
-                    measurements = uiState.measurements,
-                    measurementTypes = uiState.measurementTypes,
                     unitSystem = uiState.unitSystem,
                     medications = uiState.medications,
                     symptomTrackers = uiState.symptomTrackers,
@@ -214,8 +218,6 @@ fun DogProfileScreen(
                     isWideLayout = true,
                     onChangeAvatarClick = { onChangeAvatarClick(selectedDog) },
                     onEditProfileClick = { onEditProfileClick(selectedDog) },
-                    onAddMeasurementClick = { presetLabel -> onAddMeasurementClick(selectedDog, presetLabel) },
-                    onDeleteMeasurement = onDeleteMeasurement,
                     onAddMedicationClick = { onAddMedicationClick(selectedDog) },
                     onEditMedicationClick = onEditMedicationClick,
                     onToggleMedication = onToggleMedication,
@@ -228,6 +230,7 @@ fun DogProfileScreen(
                     onEditCustomTrackerClick = onEditCustomTrackerClick,
                     onLogCustomTrackerClick = onLogCustomTrackerClick,
                     onShareVetSummaryClick = { onShareVetSummaryClick(selectedDog) },
+                    onUploadVetRecordsClick = { onUploadVetRecordsClick(selectedDog) },
                     onOpenClothingAndBootSizesClick = { onOpenClothingAndBootSizesClick(selectedDog) },
                     onOpenMeasurementGraphsClick = { category ->
                         onOpenMeasurementGraphsClick(selectedDog, category)
@@ -252,8 +255,6 @@ fun DogProfileScreen(
                 HorizontalDivider()
                 ProfileContentPane(
                     dog = selectedDog,
-                    measurements = uiState.measurements,
-                    measurementTypes = uiState.measurementTypes,
                     unitSystem = uiState.unitSystem,
                     medications = uiState.medications,
                     symptomTrackers = uiState.symptomTrackers,
@@ -262,8 +263,6 @@ fun DogProfileScreen(
                     isWideLayout = false,
                     onChangeAvatarClick = { onChangeAvatarClick(selectedDog) },
                     onEditProfileClick = { onEditProfileClick(selectedDog) },
-                    onAddMeasurementClick = { presetLabel -> onAddMeasurementClick(selectedDog, presetLabel) },
-                    onDeleteMeasurement = onDeleteMeasurement,
                     onAddMedicationClick = { onAddMedicationClick(selectedDog) },
                     onEditMedicationClick = onEditMedicationClick,
                     onToggleMedication = onToggleMedication,
@@ -276,6 +275,7 @@ fun DogProfileScreen(
                     onEditCustomTrackerClick = onEditCustomTrackerClick,
                     onLogCustomTrackerClick = onLogCustomTrackerClick,
                     onShareVetSummaryClick = { onShareVetSummaryClick(selectedDog) },
+                    onUploadVetRecordsClick = { onUploadVetRecordsClick(selectedDog) },
                     onOpenClothingAndBootSizesClick = { onOpenClothingAndBootSizesClick(selectedDog) },
                     onOpenMeasurementGraphsClick = { category ->
                         onOpenMeasurementGraphsClick(selectedDog, category)
@@ -292,8 +292,6 @@ fun DogProfileScreen(
 @Composable
 private fun ProfileContentPane(
     dog: DogProfile,
-    measurements: List<MeasurementLog>,
-    measurementTypes: List<String>,
     unitSystem: UnitSystem,
     medications: List<MedicationSchedule>,
     symptomTrackers: List<HealthTracker>,
@@ -302,8 +300,6 @@ private fun ProfileContentPane(
     isWideLayout: Boolean,
     onChangeAvatarClick: () -> Unit,
     onEditProfileClick: () -> Unit,
-    onAddMeasurementClick: (String?) -> Unit,
-    onDeleteMeasurement: (MeasurementLog) -> Unit,
     onAddMedicationClick: () -> Unit,
     onEditMedicationClick: (MedicationSchedule) -> Unit,
     onToggleMedication: (MedicationSchedule) -> Unit,
@@ -316,6 +312,7 @@ private fun ProfileContentPane(
     onEditCustomTrackerClick: (HealthTracker) -> Unit,
     onLogCustomTrackerClick: (HealthTracker) -> Unit,
     onShareVetSummaryClick: () -> Unit,
+    onUploadVetRecordsClick: () -> Unit,
     onOpenClothingAndBootSizesClick: () -> Unit,
     onOpenMeasurementGraphsClick: (TrackedMeasurementCategory?) -> Unit,
     modifier: Modifier = Modifier
@@ -327,6 +324,7 @@ private fun ProfileContentPane(
     val activeMedications = remember(medications) {
         medications.filter { it.active }
     }
+    var viewingPrescription by remember(dog.id) { mutableStateOf<MedicationSchedule?>(null) }
 
     LazyColumn(
         state = listState,
@@ -342,37 +340,21 @@ private fun ProfileContentPane(
                 onChangeAvatarClick = onChangeAvatarClick,
                 onEditProfileClick = onEditProfileClick,
                 onShareVetSummaryClick = onShareVetSummaryClick,
+                onUploadVetRecordsClick = onUploadVetRecordsClick,
                 onOpenClothingAndBootSizesClick = onOpenClothingAndBootSizesClick,
                 onOpenMeasurementGraphsClick = { onOpenMeasurementGraphsClick(null) }
             )
         }
 
         if (isWideLayout) {
-            item(key = "vitals_and_meds_wide") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    VitalsAndMeasurementsCard(
-                        dog = dog,
-                        measurements = measurements,
-                        measurementTypes = measurementTypes,
-                        unitSystem = unitSystem,
-                        onAddMeasurementClick = onAddMeasurementClick,
-                        onDeleteMeasurement = onDeleteMeasurement,
-                        onOpenClothingAndBootSizesClick = onOpenClothingAndBootSizesClick,
-                        onOpenMeasurementGraphsClick = { onOpenMeasurementGraphsClick(null) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MedicationsCard(
-                        medications = medications,
-                        onAddMedicationClick = onAddMedicationClick,
-                        onEditMedicationClick = onEditMedicationClick,
-                        onToggleMedication = onToggleMedication,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            item(key = "meds_wide") {
+                MedicationsCard(
+                    medications = medications,
+                    onAddMedicationClick = onAddMedicationClick,
+                    onEditMedicationClick = onEditMedicationClick,
+                    onToggleMedication = onToggleMedication,
+                    onViewPrescriptionClick = { viewingPrescription = it }
+                )
             }
 
             item(key = "trackers_wide") {
@@ -408,19 +390,8 @@ private fun ProfileContentPane(
                     medications = medications,
                     onAddMedicationClick = onAddMedicationClick,
                     onEditMedicationClick = onEditMedicationClick,
-                    onToggleMedication = onToggleMedication
-                )
-            }
-            item(key = "vitals_compact") {
-                VitalsAndMeasurementsCard(
-                    dog = dog,
-                    measurements = measurements,
-                    measurementTypes = measurementTypes,
-                    unitSystem = unitSystem,
-                    onAddMeasurementClick = onAddMeasurementClick,
-                    onDeleteMeasurement = onDeleteMeasurement,
-                    onOpenClothingAndBootSizesClick = onOpenClothingAndBootSizesClick,
-                    onOpenMeasurementGraphsClick = { onOpenMeasurementGraphsClick(null) }
+                    onToggleMedication = onToggleMedication,
+                    onViewPrescriptionClick = { viewingPrescription = it }
                 )
             }
             item(key = "symptoms_compact") {
@@ -448,6 +419,18 @@ private fun ProfileContentPane(
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
+
+    viewingPrescription?.let { selectedMedication ->
+        PrescriptionPhotoViewerDialog(
+            dogName = dog.name,
+            medication = selectedMedication,
+            onDismiss = { viewingPrescription = null },
+            onEditPrescription = {
+                viewingPrescription = null
+                onEditMedicationClick(selectedMedication)
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -459,6 +442,7 @@ private fun DogHeroHeaderCard(
     onChangeAvatarClick: () -> Unit,
     onEditProfileClick: () -> Unit,
     onShareVetSummaryClick: () -> Unit,
+    onUploadVetRecordsClick: () -> Unit,
     onOpenClothingAndBootSizesClick: () -> Unit,
     onOpenMeasurementGraphsClick: () -> Unit
 ) {
@@ -506,7 +490,7 @@ private fun DogHeroHeaderCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = dog.breed.ifBlank { "Breed not set" },
+                        text = dog.formattedProfileSubtitle(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -583,6 +567,19 @@ private fun DogHeroHeaderCard(
                             Text("Vet Summary", style = MaterialTheme.typography.labelLarge)
                         }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FilledTonalButton(
+                        onClick = onUploadVetRecordsClick,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.UploadFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Upload Vet Records", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
 
@@ -622,223 +619,6 @@ private fun DogHeroHeaderCard(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(12.dp)
                     )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun VitalsAndMeasurementsCard(
-    dog: DogProfile,
-    measurements: List<MeasurementLog>,
-    measurementTypes: List<String>,
-    unitSystem: UnitSystem,
-    onAddMeasurementClick: (String?) -> Unit,
-    onDeleteMeasurement: (MeasurementLog) -> Unit,
-    onOpenClothingAndBootSizesClick: () -> Unit,
-    onOpenMeasurementGraphsClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val dateFormatter = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
-    val fitCount = dog.clothingAndBootMeasurementCount()
-    val fitPreview = remember(dog, unitSystem) {
-        buildList {
-            dog.backLengthCm?.let { add("Back ${MeasurementUnitConverter.formatFineLength(it, unitSystem)}") }
-            dog.chestGirthCm?.let { add("Chest ${MeasurementUnitConverter.formatFineLength(it, unitSystem)}") }
-            dog.neckCircumferenceCm?.let { add("Neck ${MeasurementUnitConverter.formatFineLength(it, unitSystem)}") }
-            dog.frontPawWidthCm?.let { add("Front paw ${MeasurementUnitConverter.formatFineLength(it, unitSystem)}") }
-        }.take(3).joinToString(" • ")
-    }
-
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Straighten,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Measurements",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    TextButton(onClick = onOpenMeasurementGraphsClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ShowChart,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Graph")
-                    }
-                    TextButton(onClick = { onAddMeasurementClick(null) }) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Log")
-                    }
-                }
-            }
-
-            // Secondary Measurements Entry Row: Clothing & Boot Sizes
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenClothingAndBootSizesClick)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Checkroom,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Clothing & Boot Sizes",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = if (fitCount > 0) {
-                                "$fitCount/${ClothingAndBootMeasurements.TOTAL_FIELD_COUNT} saved" +
-                                    if (fitPreview.isNotBlank()) " • $fitPreview" else ""
-                            } else {
-                                "Tap to record back, chest, neck, waist, leg, paw & ankle sizes"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = "Open Clothing & Boot Sizes",
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
-
-            if (measurementTypes.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    measurementTypes.forEach { label ->
-                        AssistChip(
-                            onClick = { onAddMeasurementClick(label) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            Text(
-                text = "Recent Measurements (${measurements.size})",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (measurements.isEmpty()) {
-                Text(
-                    text = "No measurement entries yet. Tap Log to record weight, height, or custom body/growth measurements.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                measurements.take(5).forEach { entry ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            val primarySummary = buildList {
-                                if (entry.measurementLabel.isNotBlank()) {
-                                    val formattedFit = entry.canonicalLengthCm?.let {
-                                        MeasurementUnitConverter.formatFineLength(it, unitSystem)
-                                    } ?: entry.measurementValue
-                                    if (formattedFit.isNotBlank()) {
-                                        add("${entry.measurementLabel}: $formattedFit")
-                                    }
-                                }
-                                entry.weightKg?.let {
-                                    add(MeasurementUnitConverter.formatWeight(it, unitSystem))
-                                }
-                                entry.heightCm?.let {
-                                    add(MeasurementUnitConverter.formatHeight(it, unitSystem))
-                                }
-                            }.joinToString(" • ").ifBlank { "Measurement entry" }
-
-                            Text(
-                                text = primarySummary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = buildString {
-                                    append(dateFormatter.format(Date(entry.timestampEpochMs)))
-                                    if (entry.notes.isNotBlank()) {
-                                        append(" — ")
-                                        append(entry.notes)
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(onClick = { onDeleteMeasurement(entry) }) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Delete measurement",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -890,12 +670,14 @@ private fun MetricTile(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MedicationsCard(
     medications: List<MedicationSchedule>,
     onAddMedicationClick: () -> Unit,
     onEditMedicationClick: (MedicationSchedule) -> Unit,
     onToggleMedication: (MedicationSchedule) -> Unit,
+    onViewPrescriptionClick: (MedicationSchedule) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(modifier = modifier.fillMaxWidth()) {
@@ -953,11 +735,35 @@ private fun MedicationsCard(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(
-                                text = med.medicationName,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = med.medicationName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (med.hasPrescriptionPhoto()) {
+                                    FilledTonalButton(
+                                        onClick = { onViewPrescriptionClick(med) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        modifier = Modifier.heightIn(min = 32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Description,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "View Prescription",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = "${med.dosage} • ${med.formattedScheduleSummary()} • ${if (med.active) "Active" else "Paused"}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -981,9 +787,18 @@ private fun MedicationsCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (med.prescriptionTranscript.isNotBlank() || !med.prescriptionPhotoPath.isNullOrBlank()) {
+                            val rxStatusLabel = when {
+                                med.hasPrescriptionPhoto() && med.prescriptionTranscript.isNotBlank() ->
+                                    "Prescription photo & AI transcription saved"
+                                med.hasPrescriptionPhoto() ->
+                                    "Prescription photo saved"
+                                med.prescriptionTranscript.isNotBlank() ->
+                                    "AI prescription transcription saved"
+                                else -> null
+                            }
+                            if (rxStatusLabel != null) {
                                 Text(
-                                    text = "Rx photo & AI transcription saved",
+                                    text = rxStatusLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.tertiary
                                 )
@@ -1000,6 +815,148 @@ private fun MedicationsCard(
                             checked = med.active,
                             onCheckedChange = { onToggleMedication(med) }
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrescriptionPhotoViewerDialog(
+    dogName: String,
+    medication: MedicationSchedule,
+    onDismiss: () -> Unit,
+    onEditPrescription: () -> Unit
+) {
+    val bitmap by rememberLocalImageBitmap(
+        path = medication.prescriptionPhotoPath,
+        maxDimensionPx = 2048
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .widthIn(max = 560.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = medication.medicationName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "$dogName • ${medication.dosage} • ${medication.formattedScheduleSummary()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close prescription viewer"
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap!!,
+                                contentDescription = "Prescription photo for $dogName — ${medication.medicationName}",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 220.dp, max = 420.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Prescription image file could not be loaded from local storage. Tap Edit Prescription to re-upload.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    if (medication.prescriptionTranscript.isNotBlank()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Label Transcription",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = medication.prescriptionTranscript,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    OutlinedButton(onClick = onEditPrescription) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Edit Prescription")
+                    }
+                    Button(onClick = onDismiss) {
+                        Text("Close")
                     }
                 }
             }

@@ -66,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -92,8 +93,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.tapocdev.packpulse.data.ai.AiApiConfigStore
 import com.tapocdev.packpulse.data.local.entity.MedicalLabValue
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
-import com.tapocdev.packpulse.data.medical.BanfieldDocumentImporter
-import com.tapocdev.packpulse.data.medical.BanfieldTextExtractor
+import com.tapocdev.packpulse.data.medical.VetClinicDocumentImporter
+import com.tapocdev.packpulse.data.medical.VetClinicTextExtractor
 import com.tapocdev.packpulse.data.medical.MedicalRecordAiParseResult
 import com.tapocdev.packpulse.data.medical.MedicalRecordAiParser
 import com.tapocdev.packpulse.data.medical.VetSummaryPdfGenerator
@@ -102,6 +103,8 @@ import com.tapocdev.packpulse.ui.components.rememberLocalImageBitmap
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -122,7 +125,7 @@ fun MedicalRecordEditorSheet(
     val dateFormatter = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
 
     var sourceType by rememberSaveable(initialRecord.id) {
-        mutableStateOf(initialRecord.sourceType.ifBlank { MedicalRecord.SOURCE_BANFIELD_PDF })
+        mutableStateOf(MedicalRecord.normalizeSourceType(initialRecord.sourceType))
     }
     var visitDateEpochMs by rememberSaveable(initialRecord.id) {
         mutableLongStateOf(initialRecord.visitDateEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis())
@@ -142,6 +145,7 @@ fun MedicalRecordEditorSheet(
 
     var isImporting by remember { mutableStateOf(false) }
     var isAiParsing by remember { mutableStateOf(false) }
+    var activeImportJob by remember { mutableStateOf<Job?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -151,6 +155,55 @@ fun MedicalRecordEditorSheet(
     var showAiKeyDialog by remember { mutableStateOf(false) }
     var showAddLabRow by remember { mutableStateOf(false) }
     var hasAutoLaunchedPicker by rememberSaveable(initialRecord.id) { mutableStateOf(false) }
+
+    val initialXraySet = remember(initialRecord.id) { initialRecord.xrayImagePaths().toSet() }
+    val unsavedImportedFiles = remember(initialRecord.id) { linkedSetOf<String>() }
+
+    fun trackUnsavedFile(path: String) {
+        if (path.isNotBlank() && path != initialRecord.sourceUriOrPath && path !in initialXraySet) {
+            unsavedImportedFiles += path
+        }
+    }
+
+    fun deleteUnsavedFile(path: String) {
+        if (unsavedImportedFiles.remove(path)) {
+            runCatching { File(path).delete() }
+        }
+    }
+
+    fun cleanupAllUnsavedFiles() {
+        unsavedImportedFiles.toList().forEach { path ->
+            runCatching { File(path).delete() }
+        }
+        unsavedImportedFiles.clear()
+    }
+
+    fun cancelActiveImport() {
+        val hadActiveWork = activeImportJob?.isActive == true || isImporting || isAiParsing
+        activeImportJob?.cancel()
+        activeImportJob = null
+        isImporting = false
+        isAiParsing = false
+        if (hadActiveWork) {
+            statusMessage = "Import cancelled."
+            errorMessage = null
+        }
+    }
+
+    fun handleDismiss() {
+        activeImportJob?.cancel()
+        activeImportJob = null
+        isImporting = false
+        isAiParsing = false
+        cleanupAllUnsavedFiles()
+        onDismiss()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeImportJob?.cancel()
+        }
+    }
 
     // Manual lab value entry inputs
     var newLabMetric by remember { mutableStateOf("") }
@@ -176,62 +229,78 @@ fun MedicalRecordEditorSheet(
 
     fun runAiParse() {
         val parser = medicalRecordAiParser ?: return
+        activeImportJob?.cancel()
         isAiParsing = true
         errorMessage = null
         statusMessage = "Parsing medical record & lab metrics with AI..."
-        scope.launch {
-            when (
-                val result = parser.parseMedicalRecord(
-                    extractedText = extractedRawText.ifBlank {
-                        listOf(title, diagnosesText, vaccinesText, medicationsText, summary)
-                            .filter { it.isNotBlank() }
-                            .joinToString("\n")
-                    },
-                    filePath = sourceUriOrPath.takeIf { it.isNotBlank() },
-                    mimeType = originalMimeType.takeIf { it.isNotBlank() },
-                    dogName = dogName
-                )
-            ) {
-                is MedicalRecordAiParseResult.Success -> {
-                    val (mergedRecord, mergedLabs) = BanfieldDocumentImporter.mergeAiIntoDraft(
-                        record = currentRecordSnapshot(),
-                        existingLabs = labValues,
-                        ai = result.parsed
+        activeImportJob = scope.launch {
+            try {
+                when (
+                    val result = parser.parseMedicalRecord(
+                        extractedText = extractedRawText.ifBlank {
+                            listOf(title, diagnosesText, vaccinesText, medicationsText, summary)
+                                .filter { it.isNotBlank() }
+                                .joinToString("\n")
+                        },
+                        filePath = sourceUriOrPath.takeIf { it.isNotBlank() },
+                        mimeType = originalMimeType.takeIf { it.isNotBlank() },
+                        dogName = dogName
                     )
-                    sourceType = mergedRecord.sourceType
-                    visitDateEpochMs = mergedRecord.visitDateEpochMs
-                    title = mergedRecord.title
-                    summary = mergedRecord.summary
-                    diagnosesText = mergedRecord.diagnosesText
-                    vaccinesText = mergedRecord.vaccinesText
-                    medicationsText = mergedRecord.medicationsText
-                    labValues = mergedLabs
-                    statusMessage = "AI extracted ${mergedLabs.size} graphable lab metric(s) and updated record fields."
-                }
+                ) {
+                    is MedicalRecordAiParseResult.Success -> {
+                        val (mergedRecord, mergedLabs) = VetClinicDocumentImporter.mergeAiIntoDraft(
+                            record = currentRecordSnapshot(),
+                            existingLabs = labValues,
+                            ai = result.parsed
+                        )
+                        sourceType = mergedRecord.sourceType
+                        visitDateEpochMs = mergedRecord.visitDateEpochMs
+                        title = mergedRecord.title
+                        summary = mergedRecord.summary
+                        diagnosesText = mergedRecord.diagnosesText
+                        vaccinesText = mergedRecord.vaccinesText
+                        medicationsText = mergedRecord.medicationsText
+                        labValues = mergedLabs
+                        statusMessage = "AI extracted ${mergedLabs.size} graphable lab metric(s) and updated record fields."
+                    }
 
-                MedicalRecordAiParseResult.MissingApiKey -> {
-                    statusMessage = null
-                    showAiKeyDialog = true
-                }
+                    MedicalRecordAiParseResult.MissingApiKey -> {
+                        statusMessage = null
+                        showAiKeyDialog = true
+                    }
 
-                is MedicalRecordAiParseResult.Error -> {
-                    statusMessage = null
-                    errorMessage = result.message
+                    is MedicalRecordAiParseResult.Error -> {
+                        statusMessage = null
+                        errorMessage = result.message
+                    }
                 }
+            } catch (_: CancellationException) {
+                // Handled by cancelActiveImport / handleDismiss
+            } finally {
+                isAiParsing = false
+                activeImportJob = null
             }
-            isAiParsing = false
         }
     }
 
     val documentPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            isImporting = true
-            errorMessage = null
-            statusMessage = "Copying original file & extracting Banfield record..."
-            scope.launch {
-                val imported = BanfieldDocumentImporter.importFromUri(
+        if (uri == null) {
+            val hasAttachedFile = sourceUriOrPath.isNotBlank() && File(sourceUriOrPath).exists()
+            if (autoLaunchDocumentPicker && !hasAttachedFile && initialRecord.id == 0L && title.isBlank()) {
+                handleDismiss()
+            }
+            return@rememberLauncherForActivityResult
+        }
+
+        activeImportJob?.cancel()
+        isImporting = true
+        errorMessage = null
+        statusMessage = "Copying original file & extracting Vet Clinic record..."
+        activeImportJob = scope.launch {
+            try {
+                val imported = VetClinicDocumentImporter.importFromUri(
                     context = context,
                     dogId = initialRecord.dogId,
                     dogName = dogName,
@@ -243,6 +312,13 @@ fun MedicalRecordEditorSheet(
                     errorMessage = "Could not import the selected document. Please try another file."
                     statusMessage = null
                 } else {
+                    val previousPath = sourceUriOrPath
+                    if (previousPath.isNotBlank() && previousPath != imported.record.sourceUriOrPath) {
+                        deleteUnsavedFile(previousPath)
+                    }
+                    trackUnsavedFile(imported.record.sourceUriOrPath)
+                    imported.record.xrayImagePaths().forEach(::trackUnsavedFile)
+
                     sourceType = imported.record.sourceType
                     visitDateEpochMs = imported.record.visitDateEpochMs
                     title = imported.record.title
@@ -259,7 +335,11 @@ fun MedicalRecordEditorSheet(
                     labValues = imported.labValues
                     statusMessage = imported.statusMessage
                 }
+            } catch (_: CancellationException) {
+                // Handled by cancelActiveImport / handleDismiss
+            } finally {
                 isImporting = false
+                activeImportJob = null
             }
         }
     }
@@ -271,6 +351,7 @@ fun MedicalRecordEditorSheet(
             scope.launch {
                 val savedPath = DogMediaStorage.saveXrayImageFromUri(context, initialRecord.dogId, uri)
                 if (savedPath != null) {
+                    trackUnsavedFile(savedPath)
                     xrayPaths = (xrayPaths + savedPath).distinct()
                     if (title.isBlank()) {
                         title = "Radiograph / X-Ray Study"
@@ -286,13 +367,13 @@ fun MedicalRecordEditorSheet(
     LaunchedEffect(autoLaunchDocumentPicker) {
         if (autoLaunchDocumentPicker && !hasAutoLaunchedPicker && initialRecord.id == 0L) {
             hasAutoLaunchedPicker = true
-            documentPickerLauncher.launch(BanfieldDocumentImporter.supportedOpenDocumentMimeTypes)
+            documentPickerLauncher.launch(VetClinicDocumentImporter.supportedOpenDocumentMimeTypes)
         }
     }
 
     val sources = listOf(
-        MedicalRecord.SOURCE_BANFIELD_PDF to "Banfield PDF",
-        MedicalRecord.SOURCE_BANFIELD_TEXT to "Banfield Doc",
+        MedicalRecord.SOURCE_VET_CLINIC_PDF to "Vet Clinic PDF",
+        MedicalRecord.SOURCE_VET_CLINIC_TEXT to "Vet Clinic Doc",
         MedicalRecord.SOURCE_XRAY_IMAGE to "X-Ray",
         MedicalRecord.SOURCE_VET_SUMMARY to "Vet Summary",
         MedicalRecord.SOURCE_MANUAL to "Manual Note"
@@ -302,26 +383,48 @@ fun MedicalRecordEditorSheet(
     val isAttachedPdf = hasLocalFile && DogMediaStorage.isPdfPathOrMime(sourceUriOrPath, originalMimeType)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::handleDismiss,
         sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = if (initialRecord.id == 0L) {
-                    "Import / Add Medical Record — $dogName"
-                } else {
-                    "Edit Medical Record — $dogName"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (initialRecord.id == 0L) {
+                        "Import / Add Medical Record — $dogName"
+                    } else {
+                        "Edit Medical Record — $dogName"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = ::handleDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Cancel and close"
+                    )
+                }
+            }
+            HorizontalDivider()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
 
             // Document Import & Original File Retention Card
             Card(
@@ -345,7 +448,7 @@ fun MedicalRecordEditorSheet(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Banfield PDF, Text Export, or X-Ray Import",
+                                text = "Vet Clinic PDF, Text Export, or X-Ray Import",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -364,7 +467,7 @@ fun MedicalRecordEditorSheet(
                         FilledTonalButton(
                             enabled = !isImporting && !isAiParsing,
                             onClick = {
-                                documentPickerLauncher.launch(BanfieldDocumentImporter.supportedOpenDocumentMimeTypes)
+                                documentPickerLauncher.launch(VetClinicDocumentImporter.supportedOpenDocumentMimeTypes)
                             },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -405,6 +508,21 @@ fun MedicalRecordEditorSheet(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Parse with AI")
                             }
+                        }
+                    }
+
+                    if (isImporting || isAiParsing) {
+                        OutlinedButton(
+                            onClick = ::cancelActiveImport,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isAiParsing) "Cancel AI Parse" else "Cancel Import")
                         }
                     }
 
@@ -487,6 +605,25 @@ fun MedicalRecordEditorSheet(
                                         },
                                         label = { Text("Open Original") }
                                     )
+                                    AssistChip(
+                                        onClick = {
+                                            val oldPath = sourceUriOrPath
+                                            sourceUriOrPath = ""
+                                            originalFileName = ""
+                                            originalMimeType = ""
+                                            originalSourceUri = ""
+                                            deleteUnsavedFile(oldPath)
+                                            statusMessage = "Removed attached file."
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = { Text("Remove File") }
+                                    )
                                 }
                             }
                         }
@@ -555,7 +692,7 @@ fun MedicalRecordEditorSheet(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("Visit / Record Title *") },
-                placeholder = { Text("e.g., Banfield Comprehensive Exam & Lab Panel") },
+                placeholder = { Text("e.g., Vet Clinic Comprehensive Exam & Lab Panel") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -808,7 +945,7 @@ fun MedicalRecordEditorSheet(
 
                     if (xrayPaths.isEmpty()) {
                         Text(
-                            text = "Attach radiograph images directly or capture pages from an imported Banfield PDF to compare X-rays over time.",
+                            text = "Attach radiograph images directly or capture pages from an imported Vet Clinic PDF to compare X-rays over time.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -821,7 +958,10 @@ fun MedicalRecordEditorSheet(
                                 XrayThumbnailTile(
                                     imagePath = path,
                                     onClick = { fullscreenXrayPath = path },
-                                    onRemove = { xrayPaths = xrayPaths.filterNot { it == path } }
+                                    onRemove = {
+                                        xrayPaths = xrayPaths.filterNot { it == path }
+                                        deleteUnsavedFile(path)
+                                    }
                                 )
                             }
                         }
@@ -866,16 +1006,23 @@ fun MedicalRecordEditorSheet(
                     }
                 }
             }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
+            HorizontalDivider()
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = ::handleDismiss) { Text("Cancel") }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     enabled = !isImporting && !isAiParsing && title.trim().isNotEmpty(),
                     onClick = {
+                        unsavedImportedFiles.clear()
                         val finalRecord = currentRecordSnapshot()
                         val syncedLabs = labValues.map { it.copy(measuredAtEpochMs = visitDateEpochMs) }
                         onSave(finalRecord, syncedLabs)
@@ -884,7 +1031,6 @@ fun MedicalRecordEditorSheet(
                     Text("Save Record")
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 
@@ -922,6 +1068,7 @@ fun MedicalRecordEditorSheet(
                         suffix = "pdf_p${pageIndex + 1}"
                     )
                     if (savedPath != null) {
+                        trackUnsavedFile(savedPath)
                         xrayPaths = (xrayPaths + savedPath).distinct()
                         statusMessage = "Saved PDF page ${pageIndex + 1} as an X-ray image."
                         showPdfPreview = false
@@ -1019,14 +1166,14 @@ fun PdfPagePreviewDialog(
     var isLoading by remember { mutableStateOf(true) }
 
     LaunchedEffect(pdfFile.absolutePath) {
-        pageCount = BanfieldTextExtractor.getPdfPageCount(pdfFile)
+        pageCount = VetClinicTextExtractor.getPdfPageCount(pdfFile)
         currentPage = 0
     }
 
     LaunchedEffect(pdfFile.absolutePath, currentPage, pageCount) {
         if (pageCount > 0) {
             isLoading = true
-            renderedBitmap = BanfieldTextExtractor.renderPdfPageBitmap(pdfFile, currentPage)
+            renderedBitmap = VetClinicTextExtractor.renderPdfPageBitmap(pdfFile, currentPage)
             isLoading = false
         } else {
             isLoading = false
@@ -1207,7 +1354,7 @@ private fun MedicalAiConfigDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Add your Gemini API key to parse Banfield PDFs, radiology reports, and lab tables into graphable metrics (like ALH, ALP, BUN, VHS). PackPulse still extracts local text offline without a key.",
+                    text = "Add your Gemini API key to parse Vet Clinic PDFs, radiology reports, and lab tables into graphable metrics (like ALH, ALP, BUN, VHS). PackPulse still extracts local text offline without a key.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(

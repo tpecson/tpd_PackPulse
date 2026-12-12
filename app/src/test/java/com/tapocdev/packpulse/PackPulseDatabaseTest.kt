@@ -20,12 +20,15 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -161,7 +164,7 @@ class PackPulseDatabaseTest {
                 timestampEpochMs = 1_700_000_060_000L,
                 valueText = "11.4",
                 unit = "K/µL",
-                notes = "Banfield CBC panel"
+                notes = "Vet Clinic CBC panel"
             )
         )
 
@@ -203,12 +206,12 @@ class PackPulseDatabaseTest {
         repository.addMedicalRecord(
             MedicalRecord(
                 dogId = urinaryDogId,
-                sourceType = MedicalRecord.SOURCE_BANFIELD_PDF,
+                sourceType = MedicalRecord.SOURCE_VET_CLINIC_PDF,
                 visitDateEpochMs = 1_700_000_400_000L,
-                title = "Banfield Wellness Exam",
+                title = "Vet Clinic Wellness Exam",
                 summary = "Urinalysis clear, continue Proin twice daily",
                 medicationsText = "Proin 25 mg BID",
-                sourceUriOrPath = "banfield_records/exam_2026.pdf"
+                sourceUriOrPath = "vet_clinic_records/exam_2026.pdf"
             )
         )
 
@@ -277,5 +280,175 @@ class PackPulseDatabaseTest {
         val afterUndo = repository.observeMedicationDoseLogsInRange(bella.id, dayStart, dayEnd).first()
         assertEquals(1, afterUndo.size)
         assertEquals("Morning dose", afterUndo.first().notes)
+    }
+
+    @Test
+    fun migration10To11_andFallbackNormalization_preserveLegacyMedicalRecords() = runTest {
+        repository.ensureSeeded()
+        val dog = repository.observeDogs().first().first()
+
+        val legacyPdfId = repository.addMedicalRecord(
+            MedicalRecord(
+                dogId = dog.id,
+                sourceType = "LEGACY_CLINIC_PDF",
+                visitDateEpochMs = 1_760_000_100_000L,
+                title = "Legacy Clinic PDF Visit"
+            )
+        )
+        val legacyTextId = repository.addMedicalRecord(
+            MedicalRecord(
+                dogId = dog.id,
+                sourceType = "LEGACY_CLINIC_TEXT",
+                visitDateEpochMs = 1_760_000_200_000L,
+                title = "Legacy Clinic Text Visit"
+            )
+        )
+        val legacyPlainId = repository.addMedicalRecord(
+            MedicalRecord(
+                dogId = dog.id,
+                sourceType = "LegacyClinic",
+                visitDateEpochMs = 1_760_000_300_000L,
+                title = "Legacy Plain Clinic Record"
+            )
+        )
+        val xrayId = repository.addMedicalRecord(
+            MedicalRecord(
+                dogId = dog.id,
+                sourceType = MedicalRecord.SOURCE_XRAY_IMAGE,
+                visitDateEpochMs = 1_760_000_400_000L,
+                title = "Chest Radiograph"
+            )
+        )
+
+        // Verify runtime fallback normalization before migration runs
+        assertEquals(
+            MedicalRecord.SOURCE_VET_CLINIC_PDF,
+            repository.getMedicalRecordById(legacyPdfId)!!.normalizedSourceType()
+        )
+        assertEquals(
+            MedicalRecord.SOURCE_VET_CLINIC_TEXT,
+            repository.getMedicalRecordById(legacyTextId)!!.normalizedSourceType()
+        )
+        assertEquals(
+            MedicalRecord.SOURCE_VET_CLINIC_TEXT,
+            repository.getMedicalRecordById(legacyPlainId)!!.normalizedSourceType()
+        )
+        assertEquals(
+            MedicalRecord.SOURCE_XRAY_IMAGE,
+            repository.getMedicalRecordById(xrayId)!!.normalizedSourceType()
+        )
+        assertEquals(
+            MedicalRecord.SOURCE_VET_CLINIC_PDF,
+            MedicalRecord.normalizeSourceType("")
+        )
+
+        // Execute MIGRATION_10_11 directly on the open SQLite database and confirm rows migrate cleanly
+        PackPulseDatabase.MIGRATION_10_11.migrate(database.openHelper.writableDatabase)
+
+        assertEquals(
+            MedicalRecord.SOURCE_VET_CLINIC_PDF,
+            repository.getMedicalRecordById(legacyPdfId)!!.sourceType
+        )
+        assertEquals(
+            MedicalRecord.SOURCE_VET_CLINIC_TEXT,
+            repository.getMedicalRecordById(legacyTextId)!!.sourceType
+        )
+        assertEquals(
+            MedicalRecord.SOURCE_VET_CLINIC_TEXT,
+            repository.getMedicalRecordById(legacyPlainId)!!.sourceType
+        )
+        assertEquals(
+            MedicalRecord.SOURCE_XRAY_IMAGE,
+            repository.getMedicalRecordById(xrayId)!!.sourceType
+        )
+    }
+
+    @Test
+    fun dogProfileGenderAndBirthdate_persistAndFormatProfileSubtitle() = runTest {
+        repository.ensureSeeded()
+        val original = repository.observeDogs().first().first()
+        val birthDateMs = LocalDate.of(2015, 3, 10)
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+
+        val updated = original.copy(
+            breed = "Golden Retriever Mix",
+            gender = DogProfile.GENDER_FEMALE,
+            birthDateEpochMs = birthDateMs
+        )
+        repository.updateDog(updated)
+
+        val reloaded = repository.observeDog(original.id).first()!!
+        assertEquals(DogProfile.GENDER_FEMALE, reloaded.gender)
+        assertEquals(birthDateMs, reloaded.birthDateEpochMs)
+        assertEquals("Mar 10, 2015", DogProfile.formatBirthDate(birthDateMs))
+
+        val referenceToday = LocalDate.of(2026, 12, 12)
+        assertEquals(11, reloaded.ageYears(referenceToday))
+        assertEquals("11 yr old", reloaded.formattedAge(referenceToday))
+        assertEquals(
+            "11 yr old Female Golden Retriever Mix",
+            reloaded.formattedProfileSubtitle(referenceToday)
+        )
+
+        val puppyBirthMs = LocalDate.of(2026, 7, 1)
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+        val puppy = DogProfile(
+            name = "Pip",
+            breed = "Beagle",
+            gender = DogProfile.GENDER_MALE,
+            birthDateEpochMs = puppyBirthMs
+        )
+        assertEquals("5 mo old Male Beagle", puppy.formattedProfileSubtitle(referenceToday))
+
+        val genderAndBreedOnly = DogProfile(
+            name = "Milo",
+            breed = "Labrador",
+            gender = DogProfile.GENDER_MALE
+        )
+        assertNull(genderAndBreedOnly.ageYears(referenceToday))
+        assertEquals("Male Labrador", genderAndBreedOnly.formattedProfileSubtitle(referenceToday))
+
+        val breedOnly = DogProfile(name = "Rex", breed = "Corgi")
+        assertEquals("Corgi", breedOnly.formattedProfileSubtitle(referenceToday))
+
+        val emptyProfile = DogProfile(name = "Scout", breed = "")
+        assertEquals("Breed not set", emptyProfile.formattedProfileSubtitle(referenceToday))
+    }
+
+    @Test
+    fun migration11To12_addsGenderAndBirthDateColumns() {
+        val db = database.openHelper.writableDatabase
+        db.execSQL("DROP TABLE dog_profiles")
+        db.execSQL(
+            """
+            CREATE TABLE dog_profiles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                name TEXT NOT NULL,
+                breed TEXT NOT NULL,
+                heightCm REAL,
+                weightKg REAL,
+                notes TEXT NOT NULL,
+                avatarPath TEXT,
+                avatarPreset TEXT NOT NULL DEFAULT 'PAW',
+                archived INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "INSERT INTO dog_profiles (name, breed, notes) VALUES ('Bella', 'Golden Retriever Mix', 'Legacy row')"
+        )
+
+        PackPulseDatabase.MIGRATION_11_12.migrate(db)
+
+        db.query("SELECT name, gender, birthDateEpochMs FROM dog_profiles").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Bella", cursor.getString(0))
+            assertEquals("", cursor.getString(1))
+            assertTrue(cursor.isNull(2))
+        }
     }
 }

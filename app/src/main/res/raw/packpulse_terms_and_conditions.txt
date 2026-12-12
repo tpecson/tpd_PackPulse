@@ -1,0 +1,23 @@
+PACKPULSE TERMS & CONDITIONS
+
+Effective Date: December 2026
+
+1. Scope of Use (Personal & Household Pet Tracking)
+PackPulse is provided free of charge for personal, household, and non-commercial pet health tracking and record organization. You may use PackPulse to maintain profiles, body measurements, symptom timelines, medication schedules, growth photos, and imported veterinary documents for your household pets. Commercial, clinical, or veterinary-practice use is outside the intended scope of this application.
+
+2. Local-First Data & Backup Responsibility
+PackPulse is designed as a local-first Android application. Your SQLite database (dog profiles, measurements, medication schedules, dose logs, bathroom logs, cough logs, custom trackers, and parsed medical entries), facial growth photos, prescription photos, and imported Vet Clinic PDFs/documents are stored locally in app-scoped storage on your device.
+- You own your data and are solely responsible for maintaining independent backups of your SQLite database, growth photos, and imported Vet Clinic PDFs.
+- Uninstalling PackPulse, clearing app storage, factory-resetting your device, or experiencing hardware failure may result in permanent loss of local data if you have not exported or backed up your files.
+- If you voluntarily configure an optional third-party AI API key (such as Gemini) to assist with parsing documents or prescriptions, the text or images you submit for parsing are transmitted directly from your device to that provider under that provider's terms and privacy policy.
+
+3. Alarms, Notifications & Reminder Reliability
+PackPulse uses Android AlarmManager and WorkManager to schedule optional facial growth photo reminders and medication reminders.
+- Reminder delivery and timing depend on your device's operating system, Android Doze mode, battery optimization settings (including OEM power-management features such as Samsung One UI sleeping/deep-sleeping app policies), notification permissions, exact-alarm permissions, and device restarts.
+- PackPulse cannot guarantee that any reminder or alarm will fire on time or at all. Never rely exclusively on this app for time-critical or life-sustaining veterinary medications.
+
+4. "As-Is" Availability
+PackPulse is provided on an "AS IS" and "AS AVAILABLE" basis without any commitment to uptime, uninterrupted operation, compatibility with every Android device or OS update, error-free document/PDF parsing, or ongoing maintenance. You assume all risks associated with using the app.
+
+5. Updates to Terms
+These Terms & Conditions may be updated in future versions of PackPulse. Continued use of the application after an update constitutes acceptance of the revised terms.

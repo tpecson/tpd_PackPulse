@@ -120,16 +120,16 @@ class PackPulseViewModelsTest {
         }
         assertEquals(DogProfile.AVATAR_LEAF, maxUpdatedAvatar.selectedDog?.avatarPreset)
 
-        // Log cough, bathroom, growth photo, and Banfield record for Max and verify chronological sorting
+        // Log cough, bathroom, growth photo, and Vet Clinic record for Max and verify chronological sorting
         historyVm.addBathroomLog(max.id, BathroomLog.TYPE_NORMAL_URINATION, "Yard break")
         historyVm.addCoughLog(max.id, CoughLog.FATIGUE_MODERATE, "After walk", "Short cough")
         historyVm.addGrowthPhotoLog(max.id, "growth_photos/max_check.jpg", "Check photo")
         historyVm.saveMedicalRecord(
             MedicalRecord(
                 dogId = max.id,
-                sourceType = MedicalRecord.SOURCE_BANFIELD_PDF,
+                sourceType = MedicalRecord.SOURCE_VET_CLINIC_PDF,
                 visitDateEpochMs = System.currentTimeMillis(),
-                title = "Banfield Chest X-Ray",
+                title = "Vet Clinic Chest X-Ray",
                 summary = "Clear lungs, monitor mild intermittent cough."
             )
         )

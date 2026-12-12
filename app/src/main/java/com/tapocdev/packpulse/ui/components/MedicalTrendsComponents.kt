@@ -161,7 +161,7 @@ fun LabValueTrendGraphCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "AI & locally parsed values from Banfield records",
+                        text = "AI & locally parsed values from Vet Clinic records",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

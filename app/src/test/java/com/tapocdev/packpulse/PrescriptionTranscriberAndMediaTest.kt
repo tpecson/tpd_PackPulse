@@ -1,12 +1,15 @@
 package com.tapocdev.packpulse
 
 import android.content.Context
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.tapocdev.packpulse.data.ai.GeminiPrescriptionTranscriber
+import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.storage.DogMediaStorage
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,7 +30,7 @@ class PrescriptionTranscriberAndMediaTest {
                   "content": {
                     "parts": [
                       {
-                        "text": "{\"medicationName\":\"Proin (Phenylpropanolamine)\",\"dosage\":\"25 mg chewable\",\"timesPerDay\":2,\"scheduleNotes\":\"Give 1 tablet every 12 hours with food. Banfield Pet Hospital.\",\"rawTranscript\":\"PROIN 25MG CHEW TAB - GIVE 1 TAB PO Q12H WITH FOOD\"}"
+                        "text": "{\"medicationName\":\"Proin (Phenylpropanolamine)\",\"dosage\":\"25 mg chewable\",\"timesPerDay\":2,\"scheduleNotes\":\"Give 1 tablet every 12 hours with food. Vet Clinic.\",\"rawTranscript\":\"PROIN 25MG CHEW TAB - GIVE 1 TAB PO Q12H WITH FOOD\"}"
                       }
                     ]
                   }
@@ -118,5 +121,34 @@ class PrescriptionTranscriberAndMediaTest {
         assertNotNull(savedVideoPath)
         assertTrue(File(savedVideoPath!!).exists())
         assertTrue(DogMediaStorage.isVideoPath(savedVideoPath))
+    }
+
+    @Test
+    fun prescriptionPhotoStorageFromGalleryAndCamera_linksToDogAndScheduleHelper() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        val gallerySource = File(context.cacheDir, "gallery_rx_label.jpg").apply {
+            writeBytes(byteArrayOf(10, 20, 30, 40, 50))
+        }
+        val gallerySavedPath = DogMediaStorage.savePrescriptionPhotoFromUri(
+            context = context,
+            dogId = 42L,
+            sourceUri = Uri.fromFile(gallerySource)
+        )
+        assertNotNull(gallerySavedPath)
+        assertTrue(File(gallerySavedPath!!).exists())
+        assertTrue(gallerySavedPath.contains("prescriptions"))
+        assertTrue(File(gallerySavedPath).name.startsWith("rx_42_"))
+
+        val scheduleWithoutPhoto = MedicationSchedule(
+            dogId = 42L,
+            medicationName = "Proin",
+            dosage = "25 mg",
+            timesPerDay = 2
+        )
+        assertFalse(scheduleWithoutPhoto.hasPrescriptionPhoto())
+
+        val scheduleWithPhoto = scheduleWithoutPhoto.copy(prescriptionPhotoPath = gallerySavedPath)
+        assertTrue(scheduleWithPhoto.hasPrescriptionPhoto())
     }
 }

@@ -15,7 +15,7 @@ data class ParsedLabReading(
     val notes: String = ""
 )
 
-data class ParsedBanfieldDocument(
+data class ParsedVetClinicDocument(
     val sourceType: String,
     val title: String,
     val visitDateEpochMs: Long,
@@ -44,7 +44,7 @@ data class ParsedBanfieldDocument(
     }
 }
 
-object BanfieldRecordParser {
+object VetClinicRecordParser {
 
     private val dateFormats = listOf(
         "MM/dd/yyyy",
@@ -161,15 +161,15 @@ object BanfieldRecordParser {
         fileName: String,
         mimeType: String,
         fallbackEpochMs: Long = System.currentTimeMillis()
-    ): ParsedBanfieldDocument {
+    ): ParsedVetClinicDocument {
         val cleanText = rawText.replace("\r\n", "\n").replace("\r", "\n").trim()
         val lines = cleanText.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
         val sourceType = when {
             mimeType.startsWith("image/", ignoreCase = true) -> MedicalRecord.SOURCE_XRAY_IMAGE
             mimeType.equals("application/pdf", ignoreCase = true) || fileName.endsWith(".pdf", ignoreCase = true) ->
-                MedicalRecord.SOURCE_BANFIELD_PDF
-            else -> MedicalRecord.SOURCE_BANFIELD_TEXT
+                MedicalRecord.SOURCE_VET_CLINIC_PDF
+            else -> MedicalRecord.SOURCE_VET_CLINIC_TEXT
         }
 
         val hasRadiologyMention = sourceType == MedicalRecord.SOURCE_XRAY_IMAGE ||
@@ -188,7 +188,7 @@ object BanfieldRecordParser {
 
         val labValues = extractLabValues(cleanText)
 
-        return ParsedBanfieldDocument(
+        return ParsedVetClinicDocument(
             sourceType = sourceType,
             title = title,
             visitDateEpochMs = visitDate,
@@ -269,7 +269,9 @@ object BanfieldRecordParser {
     ): String {
         val headerLine = lines.firstOrNull { line ->
             line.length in 5..80 &&
-                (line.contains("Banfield", ignoreCase = true) ||
+                (line.contains("Vet Clinic", ignoreCase = true) ||
+                    line.contains("Pet Hospital", ignoreCase = true) ||
+                    line.contains("Animal Hospital", ignoreCase = true) ||
                     line.contains("Visit Summary", ignoreCase = true) ||
                     line.contains("Comprehensive Exam", ignoreCase = true) ||
                     line.contains("Wellness", ignoreCase = true) ||
@@ -289,7 +291,7 @@ object BanfieldRecordParser {
 
         return when {
             sourceType == MedicalRecord.SOURCE_XRAY_IMAGE || hasRadiologyMention -> "Veterinary X-Ray / Radiology Record"
-            sourceType == MedicalRecord.SOURCE_BANFIELD_PDF -> "Banfield Visit Summary"
+            sourceType == MedicalRecord.SOURCE_VET_CLINIC_PDF -> "Vet Clinic Visit Summary"
             else -> "Imported Veterinary Record"
         }
     }

@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.room)
+    alias(libs.plugins.oss.licenses)
 }
 
 val localProps = Properties().apply {
@@ -105,8 +106,9 @@ dependencies {
     implementation(libs.androidx.camera.compose)
     implementation(libs.androidx.exifinterface)
 
-    // WorkManager
+    // WorkManager & Open-Source Licenses
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.play.services.oss.licenses)
 
     // Unit Tests
     testImplementation(libs.junit)

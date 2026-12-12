@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -103,6 +104,7 @@ import com.tapocdev.packpulse.ui.components.DogAvatar
 import com.tapocdev.packpulse.ui.components.rememberCameraMediaController
 import com.tapocdev.packpulse.ui.components.rememberLocalImageBitmap
 import com.tapocdev.packpulse.ui.viewmodel.SymptomTrackerTemplate
+import java.io.File
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
@@ -580,6 +582,47 @@ fun MedicationEditorSheet(
     var isTranscribing by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
     var aiStatusMessage by rememberSaveable(initialSchedule.id) { mutableStateOf<String?>(null) }
     var aiErrorMessage by rememberSaveable(initialSchedule.id) { mutableStateOf<String?>(null) }
+    var scannedViaAiCard by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var photoUploadedManually by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var isUploadingManualPhoto by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
+    var manualPhotoStatus by rememberSaveable(initialSchedule.id) { mutableStateOf<String?>(null) }
+    var manualPhotoError by rememberSaveable(initialSchedule.id) { mutableStateOf<String?>(null) }
+    val unsavedPhotoPaths = remember(initialSchedule.id) { linkedSetOf<String>() }
+
+    fun replacePrescriptionPhoto(newPath: String?, fromManualUpload: Boolean) {
+        val previous = prescriptionPhotoPath
+        if (previous != null && previous != newPath && unsavedPhotoPaths.remove(previous)) {
+            runCatching { File(previous).delete() }
+        }
+        if (!newPath.isNullOrBlank() && newPath != initialSchedule.prescriptionPhotoPath) {
+            unsavedPhotoPaths += newPath
+        }
+        prescriptionPhotoPath = newPath
+        when {
+            newPath.isNullOrBlank() -> {
+                scannedViaAiCard = false
+                photoUploadedManually = false
+            }
+
+            fromManualUpload -> {
+                photoUploadedManually = true
+                scannedViaAiCard = false
+            }
+
+            else -> {
+                scannedViaAiCard = true
+                photoUploadedManually = false
+            }
+        }
+    }
+
+    fun handleDismiss() {
+        unsavedPhotoPaths.toList().forEach { path ->
+            runCatching { File(path).delete() }
+        }
+        unsavedPhotoPaths.clear()
+        onDismiss()
+    }
     var showApiKeyPanel by rememberSaveable(initialSchedule.id) { mutableStateOf(false) }
     var hasApiKey by rememberSaveable(initialSchedule.id) {
         mutableStateOf(aiApiConfigStore?.hasApiKey() == true)
@@ -657,8 +700,16 @@ fun MedicationEditorSheet(
     }
 
     fun transcribeSavedPhoto(savedPath: String) {
-        prescriptionPhotoPath = savedPath
-        val transcriber = prescriptionTranscriber ?: return
+        replacePrescriptionPhoto(savedPath, fromManualUpload = false)
+        manualPhotoStatus = null
+        manualPhotoError = null
+        val transcriber = prescriptionTranscriber
+        if (transcriber == null) {
+            isTranscribing = false
+            aiStatusMessage = "Prescription photo saved."
+            aiErrorMessage = null
+            return
+        }
         isTranscribing = true
         aiErrorMessage = null
         aiStatusMessage = "Transcribing prescription label with Cloud AI..."
@@ -673,7 +724,7 @@ fun MedicationEditorSheet(
                     intervalUnitKey = MedicationIntervalUnit.fromKey(rx.intervalUnit).storageKey
                     if (rx.scheduleNotes.isNotBlank()) scheduleNotes = rx.scheduleNotes
                     prescriptionTranscript = rx.rawTranscript
-                    aiStatusMessage = "Prescription transcribed! Review fields below and save."
+                    aiStatusMessage = "Prescription photo saved & transcribed! Review fields below and save."
                     aiErrorMessage = null
                 }
 
@@ -740,6 +791,56 @@ fun MedicationEditorSheet(
         }
     }
 
+    val manualCameraController = rememberCameraMediaController(
+        prefix = "rx_manual_${initialSchedule.dogId}",
+        onPhotoCaptured = { file ->
+            manualPhotoError = null
+            isUploadingManualPhoto = true
+            manualPhotoStatus = "Saving prescription photo..."
+            scope.launch {
+                val savedPath = DogMediaStorage.savePrescriptionPhotoFromFile(
+                    context = context,
+                    dogId = initialSchedule.dogId,
+                    sourceFile = file
+                )
+                if (savedPath != null) {
+                    replacePrescriptionPhoto(savedPath, fromManualUpload = true)
+                    manualPhotoStatus = "Prescription image saved for $dogName."
+                } else {
+                    manualPhotoStatus = null
+                    manualPhotoError = "Could not save prescription photo."
+                }
+                isUploadingManualPhoto = false
+            }
+        },
+        onError = { msg -> manualPhotoError = msg }
+    )
+
+    val manualGalleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            manualPhotoError = null
+            isUploadingManualPhoto = true
+            manualPhotoStatus = "Uploading prescription image..."
+            scope.launch {
+                val savedPath = DogMediaStorage.savePrescriptionPhotoFromUri(
+                    context = context,
+                    dogId = initialSchedule.dogId,
+                    sourceUri = uri
+                )
+                if (savedPath != null) {
+                    replacePrescriptionPhoto(savedPath, fromManualUpload = true)
+                    manualPhotoStatus = "Prescription image saved for $dogName."
+                } else {
+                    manualPhotoStatus = null
+                    manualPhotoError = "Could not import prescription image."
+                }
+                isUploadingManualPhoto = false
+            }
+        }
+    }
+
     val parsedTimes = timesPerDayText.trim().toIntOrNull()
     val timesInvalid = parsedTimes == null || parsedTimes <= 0
     val parsedIntervalValue = intervalValueText.trim().toIntOrNull()
@@ -753,15 +854,18 @@ fun MedicationEditorSheet(
         selectedReminderRule == MedicationReminderRuleType.WEEKLY_DAYS &&
         selectedReminderDays.isEmpty()
     val canSave = !isTranscribing &&
+        !isUploadingManualPhoto &&
         medicationName.trim().isNotEmpty() &&
         dosage.trim().isNotEmpty() &&
         !timesInvalid &&
         !intervalValueInvalid &&
         !reminderInvalid
     val prescriptionPreviewBitmap by rememberLocalImageBitmap(prescriptionPhotoPath)
+    val showManualPhotoUpload = !scannedViaAiCard &&
+        (prescriptionPhotoPath.isNullOrBlank() || photoUploadedManually)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::handleDismiss,
         sheetState = sheetState
     ) {
         Column(
@@ -946,16 +1050,39 @@ fun MedicationEditorSheet(
                         }
                     }
 
-                    prescriptionPreviewBitmap?.let { bmp ->
-                        Image(
-                            bitmap = bmp,
-                            contentDescription = "Captured prescription photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(130.dp)
-                                .clip(MaterialTheme.shapes.small)
-                        )
+                    if (!photoUploadedManually) {
+                        prescriptionPreviewBitmap?.let { bmp ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = "Captured prescription photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(130.dp)
+                                        .clip(MaterialTheme.shapes.small)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            replacePrescriptionPhoto(null, fromManualUpload = false)
+                                            aiStatusMessage = "Prescription photo removed."
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Remove Photo")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1534,6 +1661,131 @@ fun MedicationEditorSheet(
                 )
             }
 
+            if (showManualPhotoUpload) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Prescription Image",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Upload or capture a photo of the prescription or bottle label for $dogName.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (photoUploadedManually) {
+                            prescriptionPreviewBitmap?.let { bmp ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Image(
+                                        bitmap = bmp,
+                                        contentDescription = "Uploaded prescription image",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(130.dp)
+                                            .clip(MaterialTheme.shapes.small)
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                replacePrescriptionPhoto(null, fromManualUpload = true)
+                                                manualPhotoStatus = "Prescription image removed."
+                                                manualPhotoError = null
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Remove Image")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilledTonalButton(
+                                enabled = !isUploadingManualPhoto && !isTranscribing,
+                                onClick = {
+                                    manualGalleryPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (isUploadingManualPhoto) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.UploadFile,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (photoUploadedManually && !prescriptionPhotoPath.isNullOrBlank()) {
+                                        "Replace Prescription Image"
+                                    } else {
+                                        "Upload Prescription Image"
+                                    }
+                                )
+                            }
+                            OutlinedButton(
+                                enabled = !isUploadingManualPhoto && !isTranscribing,
+                                onClick = { manualCameraController.openPhotoCamera() }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CameraAlt,
+                                    contentDescription = "Take prescription photo",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Camera")
+                            }
+                        }
+
+                        if (manualPhotoStatus != null) {
+                            Text(
+                                text = manualPhotoStatus.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (manualPhotoError != null) {
+                            Text(
+                                text = manualPhotoError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1554,11 +1806,12 @@ fun MedicationEditorSheet(
                 }
 
                 Row {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(onClick = ::handleDismiss) { Text("Cancel") }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         enabled = canSave,
                         onClick = {
+                            unsavedPhotoPaths.clear()
                             onSave(
                                 initialSchedule.copy(
                                     medicationName = medicationName.trim(),
@@ -2034,7 +2287,7 @@ fun CustomTrackerSheet(
                             trackerType = HealthTracker.TYPE_LAB_INPUT
                             unit = "K/µL"
                             referenceRange = "5.5 - 16.9 K/µL"
-                            notes = "Track CBC WBC values from Banfield blood panels."
+                            notes = "Track CBC WBC values from Vet Clinic blood panels."
                         },
                         label = { Text("White Blood Cell Count (Lab Input)") }
                     )

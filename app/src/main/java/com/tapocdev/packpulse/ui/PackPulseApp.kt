@@ -1,10 +1,18 @@
 package com.tapocdev.packpulse.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -17,10 +25,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import android.content.res.Configuration
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tapocdev.packpulse.data.ai.AiApiConfigStore
 import com.tapocdev.packpulse.data.ai.MedicationAiSummaryProvider
@@ -32,7 +44,6 @@ import com.tapocdev.packpulse.data.local.entity.CustomTrackerEntry
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
-import com.tapocdev.packpulse.data.local.entity.MeasurementLog
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
 import com.tapocdev.packpulse.data.local.entity.MedicationSchedule
 import com.tapocdev.packpulse.data.local.entity.TrackedMeasurementCategory
@@ -47,7 +58,6 @@ import com.tapocdev.packpulse.ui.sheets.CoughLogSheet
 import com.tapocdev.packpulse.ui.sheets.CustomTrackerLogSheet
 import com.tapocdev.packpulse.ui.sheets.CustomTrackerSheet
 import com.tapocdev.packpulse.ui.sheets.GrowthPhotoEntrySheet
-import com.tapocdev.packpulse.ui.sheets.MeasurementEntrySheet
 import com.tapocdev.packpulse.ui.sheets.MeasurementTrendsSheet
 import com.tapocdev.packpulse.ui.sheets.MedicalRecordEditorSheet
 import com.tapocdev.packpulse.ui.sheets.MedicationEditorSheet
@@ -82,7 +92,6 @@ private enum class ActiveSheetType {
     QUICK_SYMPTOM_ENTRY,
     AVATAR,
     EDIT_PROFILE,
-    ADD_MEASUREMENT,
     MEDICATION,
     SYMPTOM_TRACKER,
     CUSTOM_TRACKER,
@@ -122,7 +131,6 @@ fun PackPulseApp(
     var activeSheet by rememberSaveable { mutableStateOf(ActiveSheetType.NONE) }
     var sheetTargetDogId by rememberSaveable { mutableStateOf<Long?>(null) }
     var sheetTargetEntityId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var sheetMeasurementLabel by rememberSaveable { mutableStateOf("") }
     var sheetGraphCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
     var autoLaunchMedicalPicker by rememberSaveable { mutableStateOf(false) }
 
@@ -130,7 +138,6 @@ fun PackPulseApp(
         activeSheet = ActiveSheetType.NONE
         sheetTargetDogId = null
         sheetTargetEntityId = null
-        sheetMeasurementLabel = ""
         sheetGraphCategoryName = null
         autoLaunchMedicalPicker = false
     }
@@ -187,12 +194,6 @@ fun PackPulseApp(
             sheetTargetDogId = dog.id
             activeSheet = ActiveSheetType.EDIT_PROFILE
         },
-        onAddMeasurementClick = { dog, presetLabel ->
-            sheetTargetDogId = dog.id
-            sheetMeasurementLabel = presetLabel.orEmpty()
-            activeSheet = ActiveSheetType.ADD_MEASUREMENT
-        },
-        onDeleteMeasurement = profileViewModel::deleteMeasurement,
         onAddMedicationClick = { dog ->
             sheetTargetDogId = dog.id
             sheetTargetEntityId = null
@@ -272,7 +273,7 @@ fun PackPulseApp(
             autoLaunchMedicalPicker = false
             activeSheet = ActiveSheetType.MEDICAL_RECORD
         },
-        onImportBanfieldDocumentClick = { dog ->
+        onImportVetClinicDocumentClick = { dog ->
             sheetTargetDogId = dog.id
             sheetTargetEntityId = null
             autoLaunchMedicalPicker = true
@@ -305,6 +306,12 @@ fun PackPulseApp(
         onDeleteMedicalRecord = historyViewModel::deleteMedicalRecord,
         onDeleteCustomTrackerEntry = historyViewModel::deleteCustomTrackerEntry
     )
+
+    if (!profileState.firstLaunchDisclaimerAccepted) {
+        FirstLaunchDisclaimerDialog(
+            onAccept = profileViewModel::acceptFirstLaunchDisclaimer
+        )
+    }
 
     if (activeSheet == ActiveSheetType.SETTINGS) {
         SettingsSheet(
@@ -385,28 +392,6 @@ fun PackPulseApp(
                     onDismiss = ::dismissSheet,
                     onSave = { updated ->
                         profileViewModel.saveDogProfile(updated)
-                        dismissSheet()
-                    }
-                )
-            }
-
-            ActiveSheetType.ADD_MEASUREMENT -> {
-                MeasurementEntrySheet(
-                    dog = targetDog,
-                    unitSystem = profileState.unitSystem,
-                    measurementTypes = profileState.measurementTypes,
-                    initialMeasurementLabel = sheetMeasurementLabel,
-                    onDismiss = ::dismissSheet,
-                    onSave = { weight, height, label, value, notes, updateBaseline ->
-                        profileViewModel.logMeasurement(
-                            dogId = targetDog.id,
-                            weightKg = weight,
-                            heightCm = height,
-                            measurementLabel = label,
-                            measurementValue = value,
-                            notes = notes,
-                            updateBaseline = updateBaseline
-                        )
                         dismissSheet()
                     }
                 )
@@ -554,7 +539,7 @@ fun PackPulseApp(
                     historyState.medicalRecords.find { it.id == id }
                 } ?: MedicalRecord(
                     dogId = targetDog.id,
-                    sourceType = MedicalRecord.SOURCE_BANFIELD_PDF,
+                    sourceType = MedicalRecord.SOURCE_VET_CLINIC_PDF,
                     visitDateEpochMs = System.currentTimeMillis(),
                     title = ""
                 )
@@ -636,6 +621,62 @@ fun PackPulseApp(
 }
 
 @Composable
+fun FirstLaunchDisclaimerDialog(
+    onAccept: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        ),
+        icon = {
+            Icon(
+                imageVector = Icons.Default.HealthAndSafety,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Important Health & Legal Notice",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "PackPulse is a personal organizational log only and does not provide veterinary, diagnostic, or medical advice.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "Always consult a licensed veterinarian for medical decisions, diagnoses, treatment plans, and medication dosing (including prescriptions such as Proin).",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "PackPulse is provided \"AS IS\" without warranty. The app creator is not responsible or liable for any injuries, harm, missed reminders, data loss, or damages resulting from use of this app.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "See Settings → About anytime for full Terms & Conditions, License, and Disclaimer & Indemnity details.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onAccept) {
+                Text("I Understand & Agree")
+            }
+        }
+    )
+}
+
+@Composable
 fun PackPulseShell(
     currentDestination: PackPulseDestination,
     onSelectDestination: (PackPulseDestination) -> Unit,
@@ -651,8 +692,6 @@ fun PackPulseShell(
     onUndoMedicationDose: (MedicationSchedule) -> Unit,
     onChangeAvatarClick: (DogProfile) -> Unit,
     onEditProfileClick: (DogProfile) -> Unit,
-    onAddMeasurementClick: (DogProfile, String?) -> Unit,
-    onDeleteMeasurement: (MeasurementLog) -> Unit,
     onAddMedicationClick: (DogProfile) -> Unit,
     onEditMedicationClick: (MedicationSchedule) -> Unit,
     onToggleMedication: (MedicationSchedule) -> Unit,
@@ -677,7 +716,7 @@ fun PackPulseShell(
     onDisableGrowthReminder: (dogId: Long) -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onAddMedicalRecordClick: (DogProfile) -> Unit,
-    onImportBanfieldDocumentClick: (DogProfile) -> Unit = onAddMedicalRecordClick,
+    onImportVetClinicDocumentClick: (DogProfile) -> Unit = onAddMedicalRecordClick,
     onShareVetSummaryClick: (DogProfile) -> Unit = {},
     onOpenClothingAndBootSizesClick: (DogProfile) -> Unit = {},
     onOpenMeasurementGraphsClick: (DogProfile, TrackedMeasurementCategory?) -> Unit = { _, _ -> },
@@ -740,7 +779,7 @@ fun PackPulseShell(
                 onDisableGrowthReminder = onDisableGrowthReminder,
                 onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                 onAddMedicalRecordClick = onAddMedicalRecordClick,
-                onImportBanfieldDocumentClick = onImportBanfieldDocumentClick,
+                onImportVetClinicDocumentClick = onImportVetClinicDocumentClick,
                 onShareVetSummaryClick = onShareVetSummaryClick,
                 onEditMedicalRecordClick = onEditMedicalRecordClick,
                 onDeleteMedicalRecord = onDeleteMedicalRecord,
@@ -758,8 +797,6 @@ fun PackPulseShell(
                 onOpenSettingsClick = onOpenSettingsClick,
                 onChangeAvatarClick = onChangeAvatarClick,
                 onEditProfileClick = onEditProfileClick,
-                onAddMeasurementClick = onAddMeasurementClick,
-                onDeleteMeasurement = onDeleteMeasurement,
                 onAddMedicationClick = onAddMedicationClick,
                 onEditMedicationClick = onEditMedicationClick,
                 onToggleMedication = onToggleMedication,
@@ -772,6 +809,7 @@ fun PackPulseShell(
                 onEditCustomTrackerClick = onEditCustomTrackerClick,
                 onLogCustomTrackerClick = onLogCustomTrackerClick,
                 onShareVetSummaryClick = onShareVetSummaryClick,
+                onUploadVetRecordsClick = onAddMedicalRecordClick,
                 onOpenClothingAndBootSizesClick = onOpenClothingAndBootSizesClick,
                 onOpenMeasurementGraphsClick = onOpenMeasurementGraphsClick
             )
@@ -867,8 +905,6 @@ private fun PackPulseTodayPreview() {
             onUndoMedicationDose = {},
             onChangeAvatarClick = {},
             onEditProfileClick = {},
-            onAddMeasurementClick = { _, _ -> },
-            onDeleteMeasurement = {},
             onAddMedicationClick = {},
             onEditMedicationClick = {},
             onToggleMedication = {},

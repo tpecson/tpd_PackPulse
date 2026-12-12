@@ -52,6 +52,7 @@ data class DogProfileUiState(
     val customTrackerEntries: List<CustomTrackerEntry> = emptyList(),
     val activeMedicationCountByDog: Map<Long, Int> = emptyMap(),
     val activeTrackerCountByDog: Map<Long, Int> = emptyMap(),
+    val firstLaunchDisclaimerAccepted: Boolean = true,
     val isLoading: Boolean = true
 )
 
@@ -174,12 +175,19 @@ class DogProfileViewModel(
             customTrackerEntries = details.customEntries,
             activeMedicationCountByDog = activeMeds.groupingBy { it.dogId }.eachCount(),
             activeTrackerCountByDog = activeTrackers.groupingBy { it.dogId }.eachCount(),
+            firstLaunchDisclaimerAccepted = if (appSettingsStore != null) {
+                appSettings.firstLaunchDisclaimerAccepted
+            } else {
+                true
+            },
             isLoading = false
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = DogProfileUiState()
+        initialValue = DogProfileUiState(
+            firstLaunchDisclaimerAccepted = appSettingsStore?.current?.firstLaunchDisclaimerAccepted ?: true
+        )
     )
 
     init {
@@ -294,6 +302,10 @@ class DogProfileViewModel(
 
     fun setUnitSystem(unitSystem: UnitSystem) {
         appSettingsStore?.setUnitSystem(unitSystem)
+    }
+
+    fun acceptFirstLaunchDisclaimer() {
+        appSettingsStore?.acceptFirstLaunchDisclaimer()
     }
 
     fun addGlobalSymptomTracker(

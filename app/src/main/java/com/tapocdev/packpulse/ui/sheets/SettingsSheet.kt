@@ -1,5 +1,10 @@
 package com.tapocdev.packpulse.ui.sheets
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,11 +22,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExposurePlus1
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Pets
@@ -56,16 +68,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tapocdev.packpulse.BuildConfig
 import com.tapocdev.packpulse.data.local.entity.DogProfile
 import com.tapocdev.packpulse.data.local.entity.HealthTracker
+import com.tapocdev.packpulse.data.settings.LegalDocumentsRepository
 import com.tapocdev.packpulse.data.settings.MeasurementUnitConverter
 import com.tapocdev.packpulse.data.settings.UnitSystem
 import com.tapocdev.packpulse.ui.components.DogAvatar
 import com.tapocdev.packpulse.ui.viewmodel.SymptomTrackerTemplate
+
+private enum class AboutDocumentType(val title: String) {
+    LICENSE("License & Open-Source Notices"),
+    TERMS("Terms & Conditions"),
+    DISCLAIMER("Disclaimer & Indemnity")
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -84,6 +106,7 @@ fun SettingsSheet(
     onRemoveMeasurementType: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val activeDogs = remember(allDogs) { allDogs.filterNot { it.archived } }
@@ -97,6 +120,7 @@ fun SettingsSheet(
     var newDogNotes by rememberSaveable { mutableStateOf("") }
     var newDogPreset by rememberSaveable { mutableStateOf(DogProfile.AVATAR_PAW) }
     var pendingArchiveDog by remember { mutableStateOf<DogProfile?>(null) }
+    var activeAboutDocument by rememberSaveable { mutableStateOf<AboutDocumentType?>(null) }
 
     var newTrackerName by rememberSaveable { mutableStateOf("") }
     var newTrackerType by rememberSaveable { mutableStateOf(HealthTracker.TYPE_COUNTER) }
@@ -144,7 +168,7 @@ fun SettingsSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Units, dog profiles, global symptom trackers, and measurements",
+                        text = "Units, dog profiles, trackers, measurements, and about",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -797,8 +821,93 @@ fun SettingsSheet(
                 }
             }
 
+            // 5. About Section (Version Info, License, Terms & Conditions, Disclaimer & Indemnity)
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "About",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    AboutClickableRow(
+                        icon = Icons.Default.Info,
+                        title = "Version Info",
+                        subtitle = "${LegalDocumentsRepository.APP_DISPLAY_NAME} v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Tap to copy GitHub & version summary",
+                        trailingIcon = Icons.Default.ContentCopy,
+                        trailingContentDescription = "Copy version and GitHub repo info",
+                        onClick = {
+                            val summary = LegalDocumentsRepository.buildVersionCopySummary()
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("PackPulse Version Info", summary))
+                            statusMessage = "Copied PackPulse v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) & GitHub repo summary."
+                            Toast.makeText(context, "Version & GitHub summary copied", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+
+                    AboutClickableRow(
+                        icon = Icons.Default.Gavel,
+                        title = "License",
+                        subtitle = "Apache 2.0 (free / non-commercial) & open-source library notices",
+                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingContentDescription = "View License and Open-Source Notices",
+                        onClick = { activeAboutDocument = AboutDocumentType.LICENSE }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+
+                    AboutClickableRow(
+                        icon = Icons.Default.Description,
+                        title = "Terms & Conditions",
+                        subtitle = "Personal use, local-first backup responsibility & alarm reliability",
+                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingContentDescription = "View Terms and Conditions",
+                        onClick = { activeAboutDocument = AboutDocumentType.TERMS }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+
+                    AboutClickableRow(
+                        icon = Icons.Default.HealthAndSafety,
+                        title = "Disclaimer & Indemnity",
+                        subtitle = "Not veterinary advice, \"AS IS\" warranty & user indemnification",
+                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingContentDescription = "View Disclaimer and Indemnity",
+                        onClick = { activeAboutDocument = AboutDocumentType.DISCLAIMER }
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    activeAboutDocument?.let { docType ->
+        val documentBody = remember(docType) {
+            when (docType) {
+                AboutDocumentType.LICENSE -> LegalDocumentsRepository.loadLicenseAndOpenSourceNotices(context)
+                AboutDocumentType.TERMS -> LegalDocumentsRepository.loadTermsAndConditions(context)
+                AboutDocumentType.DISCLAIMER -> LegalDocumentsRepository.loadDisclaimerAndIndemnity(context)
+            }
+        }
+        ScrollableLegalDocumentDialog(
+            title = docType.title,
+            body = documentBody,
+            onDismiss = { activeAboutDocument = null }
+        )
     }
 
     pendingArchiveDog?.let { dogToArchive ->
@@ -829,4 +938,85 @@ fun SettingsSheet(
             }
         )
     }
+}
+
+@Composable
+private fun AboutClickableRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    trailingIcon: ImageVector,
+    trailingContentDescription: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            imageVector = trailingIcon,
+            contentDescription = trailingContentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun ScrollableLegalDocumentDialog(
+    title: String,
+    body: String,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }

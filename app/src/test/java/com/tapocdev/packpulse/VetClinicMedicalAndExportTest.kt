@@ -11,9 +11,11 @@ import com.tapocdev.packpulse.data.local.entity.CoughLog
 import com.tapocdev.packpulse.data.local.entity.GrowthPhotoLog
 import com.tapocdev.packpulse.data.local.entity.MedicalLabValue
 import com.tapocdev.packpulse.data.local.entity.MedicalRecord
-import com.tapocdev.packpulse.data.medical.BanfieldDocumentImporter
-import com.tapocdev.packpulse.data.medical.BanfieldRecordParser
-import com.tapocdev.packpulse.data.medical.BanfieldTextExtractor
+import com.tapocdev.packpulse.data.medical.MedicalRecordAiParseResult
+import com.tapocdev.packpulse.data.medical.MedicalRecordAiParser
+import com.tapocdev.packpulse.data.medical.VetClinicDocumentImporter
+import com.tapocdev.packpulse.data.medical.VetClinicRecordParser
+import com.tapocdev.packpulse.data.medical.VetClinicTextExtractor
 import com.tapocdev.packpulse.data.medical.GeminiMedicalRecordAiParser
 import com.tapocdev.packpulse.data.medical.VetSummaryExportOptions
 import com.tapocdev.packpulse.data.medical.VetSummaryPdfGenerator
@@ -25,7 +27,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.zip.Deflater
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -40,7 +45,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
-class BanfieldMedicalAndExportTest {
+class VetClinicMedicalAndExportTest {
 
     private lateinit var context: Context
     private lateinit var database: PackPulseDatabase
@@ -61,11 +66,11 @@ class BanfieldMedicalAndExportTest {
     }
 
     @Test
-    fun banfieldTextExtractor_extractsUncompressedAndFlateCompressedPdfTextAndEmbeddedJpeg() {
+    fun vetClinicTextExtractor_extractsUncompressedAndFlateCompressedPdfTextAndEmbeddedJpeg() {
         val rawStream = """
             BT
             /F1 12 Tf
-            (Banfield Pet Hospital Visit Summary) Tj
+            (Vet Clinic Visit Summary) Tj
             T*
             (Visit Date: 03/15/2026) Tj
             T*
@@ -103,20 +108,20 @@ class BanfieldMedicalAndExportTest {
         pdfOut.write("\nendstream\nendobj\n%%EOF".toByteArray(StandardCharsets.ISO_8859_1))
 
         val pdfBytes = pdfOut.toByteArray()
-        val extracted = BanfieldTextExtractor.extractTextFromPdfBytes(pdfBytes)
-        assertTrue(extracted.contains("Banfield Pet Hospital Visit Summary"))
+        val extracted = VetClinicTextExtractor.extractTextFromPdfBytes(pdfBytes)
+        assertTrue(extracted.contains("Vet Clinic Visit Summary"))
         assertTrue(extracted.contains("03/15/2026"))
         assertTrue(extracted.contains("54 U/L"))
 
-        val extractedImages = BanfieldTextExtractor.extractPdfEmbeddedJpegs(pdfBytes)
+        val extractedImages = VetClinicTextExtractor.extractPdfEmbeddedJpegs(pdfBytes)
         assertEquals(1, extractedImages.size)
         assertEquals(fakeJpeg.size, extractedImages.first().size)
     }
 
     @Test
-    fun banfieldRecordParser_extractsVisitDateDiagnosesVaccinesMedicationsAndLabs() {
+    fun vetClinicRecordParser_extractsVisitDateDiagnosesVaccinesMedicationsAndLabs() {
         val sampleText = """
-            Banfield Pet Hospital - Comprehensive Exam & Lab Panel
+            Vet Clinic - Comprehensive Exam & Lab Panel
             Visit Date: 04/12/2026
             Patient: Bella
 
@@ -142,15 +147,15 @@ class BanfieldMedicalAndExportTest {
             Continue Proin twice daily and recheck liver enzymes in 6 months.
         """.trimIndent()
 
-        val parsed = BanfieldRecordParser.parse(
+        val parsed = VetClinicRecordParser.parse(
             rawText = sampleText,
-            fileName = "Banfield_Bella_Apr2026.pdf",
+            fileName = "VetClinic_Bella_Apr2026.pdf",
             mimeType = "application/pdf",
             fallbackEpochMs = 1_700_000_000_000L
         )
 
-        assertEquals(MedicalRecord.SOURCE_BANFIELD_PDF, parsed.sourceType)
-        assertTrue(parsed.title.contains("Banfield", ignoreCase = true))
+        assertEquals(MedicalRecord.SOURCE_VET_CLINIC_PDF, parsed.sourceType)
+        assertTrue(parsed.title.contains("Vet Clinic", ignoreCase = true))
         assertTrue(parsed.visitDateEpochMs != 1_700_000_000_000L)
         assertTrue(parsed.diagnosesText.contains("incontinence", ignoreCase = true))
         assertTrue(parsed.vaccinesText.contains("Rabies", ignoreCase = true))
@@ -181,7 +186,7 @@ class BanfieldMedicalAndExportTest {
                   "content": {
                     "parts": [
                       {
-                        "text": "```json\n{\n  \"title\": \"Banfield Thoracic X-Ray & Chemistry\",\n  \"visitDateIso\": \"2026-05-20\",\n  \"summary\": \"Stable cardiac silhouette with mildly elevated ALH.\",\n  \"diagnosesText\": \"Chronic mild bronchitis\",\n  \"vaccinesText\": \"DHPP Booster\",\n  \"medicationsText\": \"Hydrocodone 5 mg PRN\",\n  \"isXrayOrRadiograph\": true,\n  \"xrayFindings\": \"Normal lung fields, VHS 10.4v\",\n  \"labValues\": [\n    {\n      \"metricName\": \"ALH\",\n      \"numericValue\": 62.5,\n      \"unit\": \"U/L\",\n      \"referenceMin\": 10.0,\n      \"referenceMax\": 90.0,\n      \"referenceRangeText\": \"10-90 U/L\",\n      \"notes\": \"Trending up\"\n    },\n    {\n      \"metricName\": \"VHS\",\n      \"numericValue\": 10.4,\n      \"unit\": \"v\",\n      \"referenceMin\": 8.7,\n      \"referenceMax\": 10.7,\n      \"referenceRangeText\": \"8.7-10.7 v\",\n      \"notes\": \"Normal\"\n    }\n  ]\n}\n```"
+                        "text": "```json\n{\n  \"title\": \"Vet Clinic Thoracic X-Ray & Chemistry\",\n  \"visitDateIso\": \"2026-05-20\",\n  \"summary\": \"Stable cardiac silhouette with mildly elevated ALH.\",\n  \"diagnosesText\": \"Chronic mild bronchitis\",\n  \"vaccinesText\": \"DHPP Booster\",\n  \"medicationsText\": \"Hydrocodone 5 mg PRN\",\n  \"isXrayOrRadiograph\": true,\n  \"xrayFindings\": \"Normal lung fields, VHS 10.4v\",\n  \"labValues\": [\n    {\n      \"metricName\": \"ALH\",\n      \"numericValue\": 62.5,\n      \"unit\": \"U/L\",\n      \"referenceMin\": 10.0,\n      \"referenceMax\": 90.0,\n      \"referenceRangeText\": \"10-90 U/L\",\n      \"notes\": \"Trending up\"\n    },\n    {\n      \"metricName\": \"VHS\",\n      \"numericValue\": 10.4,\n      \"unit\": \"v\",\n      \"referenceMin\": 8.7,\n      \"referenceMax\": 10.7,\n      \"referenceRangeText\": \"8.7-10.7 v\",\n      \"notes\": \"Normal\"\n    }\n  ]\n}\n```"
                       }
                     ]
                   }
@@ -192,20 +197,20 @@ class BanfieldMedicalAndExportTest {
 
         val aiParsed = GeminiMedicalRecordAiParser.parseAiResponseJson(mockResponse)
         assertNotNull(aiParsed)
-        assertEquals("Banfield Thoracic X-Ray & Chemistry", aiParsed!!.title)
+        assertEquals("Vet Clinic Thoracic X-Ray & Chemistry", aiParsed!!.title)
         assertTrue(aiParsed.isXrayOrRadiograph)
         assertEquals(2, aiParsed.labValues.size)
 
         val localDraft = MedicalRecord(
             dogId = 2L,
-            sourceType = MedicalRecord.SOURCE_BANFIELD_PDF,
+            sourceType = MedicalRecord.SOURCE_VET_CLINIC_PDF,
             visitDateEpochMs = 1_700_000_000_000L,
             title = "Uploaded PDF",
             sourceUriOrPath = "/app/files/medical_records/orig.pdf",
             originalFileName = "orig.pdf",
             originalSourceUri = "content://docs/123"
         )
-        val (mergedRecord, mergedLabs) = BanfieldDocumentImporter.mergeAiIntoDraft(
+        val (mergedRecord, mergedLabs) = VetClinicDocumentImporter.mergeAiIntoDraft(
             record = localDraft,
             existingLabs = emptyList(),
             ai = aiParsed
@@ -213,7 +218,7 @@ class BanfieldMedicalAndExportTest {
 
         assertEquals("/app/files/medical_records/orig.pdf", mergedRecord.sourceUriOrPath)
         assertEquals("content://docs/123", mergedRecord.originalSourceUri)
-        assertEquals("Banfield Thoracic X-Ray & Chemistry", mergedRecord.title)
+        assertEquals("Vet Clinic Thoracic X-Ray & Chemistry", mergedRecord.title)
         assertTrue(mergedRecord.summary.contains("VHS 10.4v"))
         assertEquals(2, mergedLabs.size)
         assertEquals("ALH", mergedLabs[0].metricName)
@@ -231,9 +236,9 @@ class BanfieldMedicalAndExportTest {
         val rec1Id = repository.saveMedicalRecordWithLabValues(
             record = MedicalRecord(
                 dogId = dog.id,
-                sourceType = MedicalRecord.SOURCE_BANFIELD_PDF,
+                sourceType = MedicalRecord.SOURCE_VET_CLINIC_PDF,
                 visitDateEpochMs = t1,
-                title = "Banfield Spring Panel & X-Ray",
+                title = "Vet Clinic Spring Panel & X-Ray",
                 diagnosesText = "Baseline chest radiograph",
                 sourceUriOrPath = "/files/medical_records/spring.pdf",
                 originalFileName = "spring.pdf",
@@ -334,14 +339,14 @@ class BanfieldMedicalAndExportTest {
         repository.saveMedicalRecordWithLabValues(
             record = MedicalRecord(
                 dogId = dog.id,
-                sourceType = MedicalRecord.SOURCE_BANFIELD_PDF,
+                sourceType = MedicalRecord.SOURCE_VET_CLINIC_PDF,
                 visitDateEpochMs = now - 5 * 86_400_000L,
-                title = "Banfield Wellness & Bloodwork",
+                title = "Vet Clinic Wellness & Bloodwork",
                 diagnosesText = "Controlled urinary incontinence",
                 vaccinesText = "Rabies 3-Year",
                 medicationsText = "Proin 25 mg BID",
                 summary = "All organ values within normal limits.",
-                originalFileName = "banfield_wellness.pdf"
+                originalFileName = "vet_clinic_wellness.pdf"
             ),
             labValues = listOf(
                 MedicalLabValue(
@@ -377,11 +382,11 @@ class BanfieldMedicalAndExportTest {
         assertEquals("%PDF-", header)
         assertTrue(report.pageCount >= 1)
 
-        // Verify generated PDF bytes contain readable text round-tripped by BanfieldTextExtractor
-        val pdfExtractedText = BanfieldTextExtractor.extractTextFromPdfBytes(pdfBytes)
+        // Verify generated PDF bytes contain readable text round-tripped by VetClinicTextExtractor
+        val pdfExtractedText = VetClinicTextExtractor.extractTextFromPdfBytes(pdfBytes)
         assertTrue(pdfExtractedText.contains(dog.name))
         assertTrue(pdfExtractedText.contains("Proin"))
-        assertTrue(pdfExtractedText.contains("Banfield Wellness"))
+        assertTrue(pdfExtractedText.contains("Vet Clinic Wellness"))
 
         // Verify summary contains profile details, medications, bathroom, cough, growth photo dates, medical records, labs
         val text = report.plainTextSummary
@@ -390,7 +395,7 @@ class BanfieldMedicalAndExportTest {
         assertTrue(text.contains("Frequent / Small Volume"))
         assertTrue(text.contains("After stairs"))
         assertTrue(text.contains("Baseline muzzle check"))
-        assertTrue(text.contains("Banfield Wellness & Bloodwork"))
+        assertTrue(text.contains("Vet Clinic Wellness & Bloodwork"))
         assertTrue(text.contains("ALH"))
 
         // Verify share intent setup
@@ -403,11 +408,11 @@ class BanfieldMedicalAndExportTest {
         assertEquals("application/pdf", targetIntent.type)
         assertTrue((targetIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
 
-        // Verify BanfieldDocumentImporter local text import end-to-end via file Uri
-        val txtFile = File(context.cacheDir, "banfield_export.txt").apply {
+        // Verify VetClinicDocumentImporter local text import end-to-end via file Uri
+        val txtFile = File(context.cacheDir, "vet_clinic_export.txt").apply {
             writeText(
                 """
-                Banfield Visit Summary
+                Vet Clinic Visit Summary
                 Date: 06/01/2026
                 Diagnoses: Mild seasonal allergy
                 Medications: Apoquel 16 mg SID
@@ -415,7 +420,7 @@ class BanfieldMedicalAndExportTest {
                 """.trimIndent()
             )
         }
-        val imported = BanfieldDocumentImporter.importFromUri(
+        val imported = VetClinicDocumentImporter.importFromUri(
             context = context,
             dogId = dog.id,
             dogName = dog.name,
@@ -430,5 +435,55 @@ class BanfieldMedicalAndExportTest {
         assertEquals(1, imported.labValues.size)
         assertEquals("ALH", imported.labValues.first().metricName)
         assertFalse(imported.aiEnhanced)
+    }
+
+    @Test
+    fun vetClinicDocumentImporter_cancellationDuringAiParse_cancelsAndDeletesCopiedFiles() = runTest {
+        val txtFile = File(context.cacheDir, "cancellable_vet_export.txt").apply {
+            writeText(
+                """
+                Vet Clinic Visit Summary
+                Date: 06/05/2026
+                Diagnoses: Routine wellness check
+                """.trimIndent()
+            )
+        }
+
+        val parserStarted = CompletableDeferred<String>()
+        val neverFinishes = CompletableDeferred<MedicalRecordAiParseResult>()
+        val stallingParser = object : MedicalRecordAiParser {
+            override suspend fun parseMedicalRecord(
+                extractedText: String,
+                filePath: String?,
+                mimeType: String?,
+                dogName: String
+            ): MedicalRecordAiParseResult {
+                parserStarted.complete(filePath.orEmpty())
+                return neverFinishes.await()
+            }
+        }
+
+        val job = launch {
+            VetClinicDocumentImporter.importFromUri(
+                context = context,
+                dogId = 99L,
+                dogName = "Bella",
+                sourceUri = Uri.fromFile(txtFile),
+                aiParser = stallingParser,
+                runAiParsing = true
+            )
+        }
+
+        val copiedFilePath = parserStarted.await()
+        assertTrue(copiedFilePath.isNotBlank())
+        assertTrue("Copied file should exist before cancellation", File(copiedFilePath).exists())
+
+        job.cancelAndJoin()
+
+        assertTrue(job.isCancelled)
+        assertFalse(
+            "Copied file should be deleted when import is cancelled",
+            File(copiedFilePath).exists()
+        )
     }
 }

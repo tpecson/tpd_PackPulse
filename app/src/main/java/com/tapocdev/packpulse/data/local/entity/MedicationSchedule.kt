@@ -123,6 +123,8 @@ data class MedicationSchedule(
     val doseCount: Int
         get() = timesPerDay.coerceAtLeast(1)
 
+    fun hasPrescriptionPhoto(): Boolean = !prescriptionPhotoPath.isNullOrBlank()
+
     fun resolvedIntervalUnit(): MedicationIntervalUnit =
         MedicationIntervalUnit.fromKey(intervalUnit)
 

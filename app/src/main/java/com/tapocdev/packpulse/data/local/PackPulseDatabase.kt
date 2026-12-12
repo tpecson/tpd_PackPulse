@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
         HealthTracker::class,
         CustomTrackerEntry::class
     ],
-    version = 10,
+    version = 12,
     exportSchema = true
 )
 abstract class PackPulseDatabase : RoomDatabase() {
@@ -241,6 +241,48 @@ abstract class PackPulseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Migrate any legacy clinic PDF / text sourceType values to VET_CLINIC_*
+                db.execSQL(
+                    """
+                    UPDATE medical_records
+                    SET sourceType = '${MedicalRecord.SOURCE_VET_CLINIC_PDF}'
+                    WHERE UPPER(TRIM(sourceType)) LIKE '%_PDF'
+                      AND sourceType != '${MedicalRecord.SOURCE_VET_CLINIC_PDF}'
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE medical_records
+                    SET sourceType = '${MedicalRecord.SOURCE_VET_CLINIC_TEXT}'
+                    WHERE UPPER(TRIM(sourceType)) LIKE '%_TEXT'
+                      AND sourceType != '${MedicalRecord.SOURCE_VET_CLINIC_TEXT}'
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE medical_records
+                    SET sourceType = '${MedicalRecord.SOURCE_VET_CLINIC_TEXT}'
+                    WHERE sourceType NOT IN (
+                        '${MedicalRecord.SOURCE_VET_CLINIC_PDF}',
+                        '${MedicalRecord.SOURCE_VET_CLINIC_TEXT}',
+                        '${MedicalRecord.SOURCE_XRAY_IMAGE}',
+                        '${MedicalRecord.SOURCE_VET_SUMMARY}',
+                        '${MedicalRecord.SOURCE_MANUAL}'
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN gender TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE dog_profiles ADD COLUMN birthDateEpochMs INTEGER")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PackPulseDatabase? = null
 
@@ -266,7 +308,9 @@ abstract class PackPulseDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
-                    MIGRATION_9_10
+                    MIGRATION_9_10,
+                    MIGRATION_10_11,
+                    MIGRATION_11_12
                 )
                 .addCallback(
                     object : Callback() {
